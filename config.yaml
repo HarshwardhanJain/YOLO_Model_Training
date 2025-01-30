@@ -1,0 +1,7 @@
+path: D:\YOLOV8 - YouTube\RDD2022  # dataset root dir
+train: images/train  # train images (relative to 'path')
+val: images/train  # val images (relative to 'path')
+
+# Classes
+names:
+  0: alpaca
