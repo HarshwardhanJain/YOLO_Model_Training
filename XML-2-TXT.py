@@ -35,10 +35,10 @@ def convert_xml_to_yolo(xml_folder, txt_folder):
                 
                 class_id = CLASS_MAPPING[class_name]
                 bbox = obj.find("bndbox")
-                xmin = int(bbox.find("xmin").text)
-                ymin = int(bbox.find("ymin").text)
-                xmax = int(bbox.find("xmax").text)
-                ymax = int(bbox.find("ymax").text)
+                xmin = int(float(bbox.find("xmin").text))
+                ymin = int(float(bbox.find("ymin").text))
+                xmax = int(float(bbox.find("xmax").text))
+                ymax = int(float(bbox.find("ymax").text))
                 
                 # Convert to YOLO format (x_center, y_center, width, height)
                 x_center = (xmin + xmax) / 2.0 / width
@@ -52,6 +52,6 @@ def convert_xml_to_yolo(xml_folder, txt_folder):
     print("Conversion completed successfully!")
 
 # Example usage
-xml_folder = "Test1"  # Folder containing XML files
-txt_folder = "Test2"       # Folder to save YOLO TXT files
+xml_folder = "labels_XML-2"  # Folder containing XML files
+txt_folder = "RDD2022\labels"       # Folder to save YOLO TXT files
 convert_xml_to_yolo(xml_folder, txt_folder)
