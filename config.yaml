@@ -5,6 +5,10 @@ val: D:\Seminar Research - Sem 6th\YOLOV8 - YouTube\RDD2022\images\val  # val im
 # Classes
 names:
   0: D00
-  1: D10
-  2: D20
-  3: D40
+  1: D01
+  2: D10
+  3: D11
+  4: D20
+  5: D40
+  6: D43
+  7: D44
