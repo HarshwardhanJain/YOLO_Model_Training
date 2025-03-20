@@ -34,7 +34,7 @@ def copy_files(files, dest_images_dir, dest_labels_dir):
         shutil.copy(os.path.join(images_dir, file), os.path.join(dest_images_dir, file))
 
         # Copy corresponding label
-        label_file = os.path.splitext(file)[0] + '.txt'  # Assuming label files are .txt
+        label_file = os.path.splitext(file)[0] + '.txt'
         if os.path.exists(os.path.join(labels_dir, label_file)):
             shutil.copy(os.path.join(labels_dir, label_file), os.path.join(dest_labels_dir, label_file))
 

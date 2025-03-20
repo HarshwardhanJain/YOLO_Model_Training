@@ -1,6 +1,6 @@
-path: D:\Seminar Research - Sem 6th\YOLOV8 - YouTube\RDD2022  # dataset root dir
-train: D:\Seminar Research - Sem 6th\YOLOV8 - YouTube\RDD2022\images\train  # train images (relative to 'path')
-val: D:\Seminar Research - Sem 6th\YOLOV8 - YouTube\RDD2022\images\val  # val images (relative to 'path')
+path: D:\Seminar Research - Sem 6th\YOLOV8 - YouTube\RDD2022
+train: D:\Seminar Research - Sem 6th\YOLOV8 - YouTube\RDD2022\images\train
+val: D:\Seminar Research - Sem 6th\YOLOV8 - YouTube\RDD2022\images\val
 
 # Classes
 names:

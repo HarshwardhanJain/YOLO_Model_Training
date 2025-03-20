@@ -52,6 +52,6 @@ def convert_xml_to_yolo(xml_folder, txt_folder):
     print("Conversion completed successfully!")
 
 # Example usage
-xml_folder = "labels_XML-2"  # Folder containing XML files
-txt_folder = "RDD2022\labels"       # Folder to save YOLO TXT files
+xml_folder = "labels_XML-2"
+txt_folder = "RDD2022\labels"
 convert_xml_to_yolo(xml_folder, txt_folder)
