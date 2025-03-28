@@ -5,3 +5,5 @@ labels_XML/
 labels_XML-2/
 runs/
 W - Smaller Dataset/
+yolo11n.pt
+yolo11m.pt
