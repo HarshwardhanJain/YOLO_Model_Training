@@ -7,3 +7,6 @@ runs/
 W - Smaller Dataset/
 yolo11n.pt
 yolo11m.pt
+build/
+dist/
+GUI Code.spec
