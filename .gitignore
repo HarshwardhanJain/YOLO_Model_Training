@@ -10,5 +10,6 @@ yolo11m.pt
 build/
 dist/
 GUI_Code.spec
-ZB-YOLO_Trainer_Installer/
 GUI_Code.rar
+ZB-YOLO_Trainer_Installer/GUI_Code.exe
+ZB-YOLO_Trainer_Installer/YOLO_Trainer_Installer.exe
