@@ -1,11 +1,8 @@
 ; NSIS Installer for YOLO Training UI
-
 Outfile "YOLO_Trainer_Installer.exe"
 
 InstallDir "$PROGRAMFILES\YOLOTrainer"
-
 RequestExecutionLevel admin  ; Ensure admin privileges
-
 ShowInstDetails show
 
 ; Check if already installed and show Uninstall option
@@ -23,10 +20,10 @@ Var CUDAInstalled
 
 Section "Install YOLO Trainer"
 
-    ; Ask the user for installation directory
+    ; Set installation directory
     SetOutPath $INSTDIR
 
-    ; Kill any running instances of GUI_Code.exe before proceeding
+    ; Kill any running instances of GUI_Code.exe
     nsExec::Exec 'taskkill /F /IM GUI_Code.exe /T'
 
     ; ==== Check if Python 3.11.4 is Installed ====
@@ -37,7 +34,10 @@ Section "Install YOLO Trainer"
 CheckPythonVersion:
     StrCmp $PythonInstalledPath "" InstallPython  ; If not found, install it
 
-    ExecWait '"$PythonInstalledPath\python.exe" -c "import sys; print(sys.version.split()[0])"' $PythonVersionCheck
+    ; Properly check Python version
+    nsExec::ExecToStack '"$PythonInstalledPath\python.exe" -c "import sys; print(sys.version)"'
+    Pop $PythonVersionCheck
+    StrCpy $PythonVersionCheck $PythonVersionCheck 6  ; Get first 6 characters
     StrCmp $PythonVersionCheck "3.11.4" PythonFound
 
 InstallPython:
@@ -68,8 +68,9 @@ InstallVSCode:
 VSCodeCheckComplete:
 
     ; ==== Check if CUDA 11.8 is Installed ====
-    ReadRegStr $CUDAInstalled HKLM "SOFTWARE\NVIDIA Corporation\Installer" "CUVersion"
-    StrCmp $CUDAInstalled "11.8" CudaFound InstallCuda
+    nsExec::ExecToStack '"C:\Program Files\NVIDIA Corporation\NVSMI\nvidia-smi.exe" --query-gpu=name --format=csv'
+    Pop $CUDAInstalled
+    StrCmp $CUDAInstalled "" InstallCuda CudaFound
 
 InstallCuda:
     MessageBox MB_OK "CUDA 11.8 not found. Downloading and installing..."
@@ -87,23 +88,35 @@ CudaCheckComplete:
     MessageBox MB_OK "Creating virtual environment..."
     ExecWait 'cmd /C python -m venv "$INSTDIR\venv"'
 
+    ; Add venv path to environment variables
+    WriteRegStr HKLM "SYSTEM\CurrentControlSet\Control\Session Manager\Environment" "YOLOTrainerVENV" "$INSTDIR\venv\Scripts"
+
     ; ==== Install Dependencies ====
     MessageBox MB_OK "Installing dependencies..."
-    ExecWait 'cmd /C "$INSTDIR\venv\Scripts\python.exe" -m pip install -r "requirements.txt"'
+    ExecWait 'cmd /C "$INSTDIR\venv\Scripts\python.exe" -m pip install -r "$INSTDIR\requirements.txt" || pip install ultralytics torch numpy opencv-python"'
 
     ; ==== Copy Application Files ====
     File "D:\Seminar Research - Sem 6th\YOLOv8\ZB-YOLO_Trainer_Installer\GUI_Code.exe"
     File "requirements.txt"
 
-    ; ==== Create a Desktop Shortcut ====
+    ; ==== Create Shortcuts ====
     CreateShortcut "$DESKTOP\YOLOTrainer.lnk" "$INSTDIR\GUI_Code.exe"
+    CreateShortcut "$SMPROGRAMS\YOLOTrainer\YOLOTrainer.lnk" "$INSTDIR\GUI_Code.exe"
 
     ; ==== Register Application for Uninstallation ====
     WriteRegStr HKLM "Software\YOLOTrainer" "InstallPath" "$INSTDIR"
-    WriteRegStr HKLM "Software\YOLOTrainer" "PythonInstalledPath" "$PythonInstalledPath"
     WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\YOLOTrainer" "DisplayName" "YOLO Trainer"
     WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\YOLOTrainer" "UninstallString" '"$INSTDIR\uninstall.exe"'
     WriteUninstaller "$INSTDIR\uninstall.exe"
+
+    ; ==== Enable Silent Installation ====
+    SilentInstall silent
+
+    ; ==== Log Installation ====
+    LogSet on
+    FileOpen $0 "$INSTDIR\install_log.txt" w
+    FileWrite $0 "Installation completed successfully."
+    FileClose $0
 
     MessageBox MB_OK "Installation complete!"
 
@@ -113,7 +126,6 @@ SectionEnd
 Section "Uninstall"
 
     ReadRegStr $INSTDIR HKLM "Software\YOLOTrainer" "InstallPath"
-    ReadRegStr $PythonInstalledPath HKLM "Software\YOLOTrainer" "PythonInstalledPath"
 
     ; Remove application files
     MessageBox MB_OK "Removing YOLO Trainer files..."
@@ -122,11 +134,11 @@ Section "Uninstall"
     RMDir /r "$INSTDIR\venv"
     RMDir "$INSTDIR"
 
-    ; Remove desktop shortcut
+    ; Remove shortcuts
     Delete "$DESKTOP\YOLOTrainer.lnk"
+    Delete "$SMPROGRAMS\YOLOTrainer\YOLOTrainer.lnk"
 
     ; If Python was installed by the installer, uninstall it
-    StrCmp $PythonInstalledPath "" SkipPythonUninstall
     MessageBox MB_OKCANCEL "Do you want to uninstall Python 3.11.4?" IDOK UninstallPython
     Goto SkipPythonUninstall
 
@@ -143,15 +155,6 @@ UninstallCuda:
     nsExec::Exec 'cmd /C rmdir /s /q "C:\Program Files\NVIDIA Corporation\CUDA 11.8"'
 
 SkipCudaUninstall:
-
-    ; If VS Code was installed by the installer, uninstall it
-    MessageBox MB_OKCANCEL "Do you want to uninstall VS Code?" IDOK UninstallVSCode
-    Goto SkipVSCodeUninstall
-
-UninstallVSCode:
-    ExecWait 'cmd /C "C:\Users\%USERNAME%\AppData\Local\Programs\Microsoft VS Code\unins000.exe /silent"'
-
-SkipVSCodeUninstall:
 
     ; Remove registry keys
     DeleteRegKey HKLM "Software\YOLOTrainer"
