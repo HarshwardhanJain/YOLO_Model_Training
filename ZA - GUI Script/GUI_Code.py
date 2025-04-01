@@ -1,21 +1,25 @@
 import sys
 import os
 import yaml
+import torch
+import json
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QIcon, QPixmap, QFont, QColor, QPalette, QBrush
 from PyQt6.QtCore import QSize, QRect, QPoint, Qt as QtCore
 from PyQt6.QtGui import QPalette, QColor, QBrush, QFont, QIcon, QPixmap
 from PyQt6.QtWidgets import (
     QApplication, QWidget, QVBoxLayout, QLabel, QPushButton, QFileDialog,
-    QSpinBox, QDoubleSpinBox, QComboBox, QLineEdit, QStackedWidget, QListWidget, QHBoxLayout
+    QSpinBox, QDoubleSpinBox, QComboBox, QLineEdit, QStackedWidget, QListWidget, QHBoxLayout, QTextEdit
 )
 from ultralytics import YOLO
 
+
 class YOLOTrainer(QWidget):
+
     def __init__(self):
         super().__init__()
+
         self.setWindowTitle("YOLO Training UI")
-        
         self.setGeometry(100, 100, 600, 600)
 
         self.stack = QStackedWidget()
@@ -28,10 +32,16 @@ class YOLOTrainer(QWidget):
         self.train_path = None
         self.val_path = None
         self.class_names = {}
+        self.logs = None
+        self.settings_file = "settings.json"
 
         self.init_page_one()
         self.init_page_two()
         self.init_page_three()
+
+        # Load previous settings
+        self.load_settings()
+
         self.stack.setCurrentIndex(0)
 
     def init_page_one(self):
@@ -41,6 +51,7 @@ class YOLOTrainer(QWidget):
         self.model_label = QLabel("Select YOLO Model (.pt): Not selected")
         self.model_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(self.model_label)
+
         self.model_button = QPushButton("Browse Model")
         self.model_button.clicked.connect(self.select_model)
         layout.addWidget(self.model_button)
@@ -65,6 +76,7 @@ class YOLOTrainer(QWidget):
         self.dataset_label = QLabel("Select Dataset Path: Not selected")
         self.dataset_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(self.dataset_label)
+
         self.dataset_button = QPushButton("Browse Dataset")
         self.dataset_button.clicked.connect(self.select_dataset)
         layout.addWidget(self.dataset_button)
@@ -72,6 +84,7 @@ class YOLOTrainer(QWidget):
         self.train_label = QLabel("Select Train Images Path: Not selected")
         self.train_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(self.train_label)
+
         self.train_button = QPushButton("Browse Train")
         self.train_button.clicked.connect(self.select_train)
         layout.addWidget(self.train_button)
@@ -79,6 +92,7 @@ class YOLOTrainer(QWidget):
         self.val_label = QLabel("Select Validation Images Path: Not selected")
         self.val_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(self.val_label)
+
         self.val_button = QPushButton("Browse Validation")
         self.val_button.clicked.connect(self.select_val)
         layout.addWidget(self.val_button)
@@ -117,6 +131,14 @@ class YOLOTrainer(QWidget):
         self.previous_button = QPushButton("Previous")
         self.previous_button.clicked.connect(lambda: self.stack.setCurrentIndex(1))  # Go back to Page 2
         layout.addWidget(self.previous_button)
+
+        logs_label = QLabel("Training Logs:")
+        logs_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(logs_label)
+
+        self.logs = QTextEdit()
+        self.logs.setReadOnly(True)
+        layout.addWidget(self.logs)
 
         page.setLayout(layout)
         self.stack.addWidget(page)
@@ -192,6 +214,9 @@ class YOLOTrainer(QWidget):
             print("Error: Please select all paths before training.")
             return
 
+        # Show logs
+        self.logs.append("Starting Training...")
+
         config_data = {
             "path": self.dataset_path,
             "train": self.train_path,
@@ -203,15 +228,49 @@ class YOLOTrainer(QWidget):
         with open(yaml_path, "w") as f:
             yaml.dump(config_data, f, default_flow_style=False)
 
+        # Check for available GPU
+        device = self.device_select.currentText()
+        if device == "cuda" and torch.cuda.is_available():
+            device = "cuda"
+        else:
+            device = "cpu"
+        self.logs.append(f"Using device: {device}")
+
+        # Load the model
         model = YOLO(self.model_path)
         model.train(
             data=yaml_path,
             epochs=self.epochs_input.value(),
             imgsz=int(self.imgsz_input.currentText()),
-            device=self.device_select.currentText(),
+            device=device,
             lr0=self.lr_input.value(),
             batch=self.batch_input.value(),
         )
+
+        self.logs.append("Training complete!")
+        self.save_settings()
+
+    def save_settings(self):
+        settings = {
+            "model_path": self.model_path,
+            "dataset_path": self.dataset_path,
+            "epochs": self.epochs_input.value(),
+            "imgsz": self.imgsz_input.currentText(),
+            "device": self.device_select.currentText(),
+        }
+        with open(self.settings_file, "w") as f:
+            json.dump(settings, f)
+
+    def load_settings(self):
+        if os.path.exists(self.settings_file):
+            with open(self.settings_file, "r") as f:
+                settings = json.load(f)
+                self.model_path = settings.get("model_path", "")
+                self.dataset_path = settings.get("dataset_path", "")
+                self.epochs_input.setValue(settings.get("epochs", 20))
+                self.imgsz_input.setCurrentText(settings.get("imgsz", "640"))
+                self.device_select.setCurrentText(settings.get("device", "cuda"))
+
 
 if __name__ == "__main__":
     app = QApplication(sys.argv)
