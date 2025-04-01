@@ -12,23 +12,6 @@ from PyQt6.QtWidgets import (
 )
 from ultralytics import YOLO
 
-def train_model_command(model_path, yaml_path, device, epochs, imgsz, lr0, batch, output_dir):
-    """Generate the command for training a YOLO model."""
-    return f'python -c "from ultralytics import YOLO; model = YOLO(\'{model_path}\'); model.train(data=\'{yaml_path}\', epochs={epochs}, imgsz={imgsz}, device=\'{device}\', lr0={lr0}, batch={batch});" > {output_dir}/log.txt'
-
-# Define train_model function at the top
-def train_model(model_path, yaml_path, device, epochs, imgsz, lr0, batch):
-    """Function to train a YOLO model in a separate process."""
-    model = YOLO(model_path)
-    model.train(
-        data=yaml_path,
-        epochs=epochs,
-        imgsz=int(imgsz),
-        device=device,
-        lr0=lr0,
-        batch=batch,
-    )
-
 class YOLOTrainer(QWidget):
 
     def __init__(self):
@@ -49,6 +32,7 @@ class YOLOTrainer(QWidget):
         self.class_names = {}
         self.logs = None
         self.settings_file = "settings.json"
+        self.output_dir = None  # Directory to store all outputs
 
         self.init_page_one()
         self.init_page_two()
@@ -75,6 +59,14 @@ class YOLOTrainer(QWidget):
         self.device_select = self.create_combobox("Select Device:", ["cuda", "cpu"], 0, layout)
         self.lr_input = self.create_doublespinbox("Learning Rate:", 0.000001, 1.0, 0.001, layout)
         self.batch_input = self.create_spinbox("Batch Size:", 1, 999, 8, layout)
+
+        self.output_label = QLabel("Select Output Directory: Not selected")
+        self.output_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(self.output_label)
+
+        self.output_button = QPushButton("Browse Output Directory")
+        self.output_button.clicked.connect(self.select_output_dir)
+        layout.addWidget(self.output_button)
 
         self.next_button = QPushButton("Next")
         self.next_button.clicked.connect(lambda: self.stack.setCurrentIndex(1))
@@ -219,6 +211,12 @@ class YOLOTrainer(QWidget):
             self.val_path = folder_path
             self.val_label.setText(f"Selected Validation: {folder_path}")
 
+    def select_output_dir(self):
+        folder_path = QFileDialog.getExistingDirectory(self, "Select Output Directory")
+        if folder_path:
+            self.output_dir = folder_path
+            self.output_label.setText(f"Selected Output Directory: {folder_path}")
+
     def add_class(self):
         class_name = self.class_input.text().strip()
         if class_name:
@@ -227,8 +225,12 @@ class YOLOTrainer(QWidget):
             self.class_list.addItem(f"{class_index}: {class_name}")
             self.class_input.clear()
 
+    def train_model_command(self, model_path, yaml_path, device, epochs, imgsz, lr0, batch, output_dir):
+        """Generate the command for training a YOLO model."""
+        return f'python -c "from ultralytics import YOLO; model = YOLO(\'{model_path}\'); model.train(data=\'{yaml_path}\', epochs={epochs}, imgsz={imgsz}, device=\'{device}\', lr0={lr0}, batch={batch});" > {output_dir}/log.txt'
+
     def start_training(self):
-        if not all([self.model_paths, self.dataset_path, self.train_path, self.val_path]):
+        if not all([self.model_paths, self.dataset_path, self.train_path, self.val_path, self.output_dir]):
             self.logs.append("Error: Please select all paths before training.")
             return
 
@@ -254,24 +256,29 @@ class YOLOTrainer(QWidget):
 
         # Create unique output directories for each model
         for i, model_path in enumerate(self.model_paths):
-            output_dir = f"output_model_{i+1}"
-            os.makedirs(output_dir, exist_ok=True)
+            model_output_dir = os.path.join(self.output_dir, f"output_model_{i+1}")
+            os.makedirs(model_output_dir, exist_ok=True)
 
-            # Generate Python command for training
-            command = (
-                f"python -c \"from ultralytics import YOLO; "
-                f"model = YOLO('{model_path}'); "
-                f"model.train(data='{yaml_path}', epochs={epochs}, imgsz={imgsz}, "
-                f"device='{device}', lr0={lr0}, batch={batch});\""
-            )
+            # Generate the command for training
+            command = self.train_model_command(model_path, yaml_path, device, epochs, imgsz, lr0, batch, model_output_dir)
 
-            # Launch Command Prompt window and redirect output to logs
-            subprocess.Popen(
-                f'start cmd.exe /K "{command}" > {output_dir}/log.txt',
-                shell=True,
-            )
+            # Launch the training process in a new terminal window
+            try:
+                if os.name == "nt":  # Windows
+                    subprocess.Popen(
+                        f'start cmd.exe /K "{command}"',
+                        shell=True,
+                    )
+                else:  # Linux or macOS
+                    subprocess.Popen(
+                        f'gnome-terminal -- bash -c "{command}; exec bash"',
+                        shell=True,
+                    )
+                self.logs.append(f"Training process for model {i+1} started in a new terminal!")
+            except Exception as e:
+                self.logs.append(f"Error starting training for model {i+1}: {e}")
 
-        self.logs.append("Training processes started in separate terminals!")
+        self.logs.append("All training processes started in separate terminals!")
         self.save_settings()
 
     def save_settings(self):
@@ -280,11 +287,12 @@ class YOLOTrainer(QWidget):
             "dataset_path": self.dataset_path,
             "train_path": self.train_path,
             "val_path": self.val_path,
+            "output_dir": self.output_dir,
             "epochs": self.epochs_input.value(),
             "imgsz": self.imgsz_input.currentText(),
             "device": self.device_select.currentText(),
         }
-        with open(self.settings_file, "w") as f:
+        with open(os.path.join(self.output_dir, self.settings_file), "w") as f:
             json.dump(settings, f)
 
     def load_settings(self):
@@ -295,6 +303,7 @@ class YOLOTrainer(QWidget):
                 self.dataset_path = settings.get("dataset_path", "")
                 self.train_path = settings.get("train_path", "")
                 self.val_path = settings.get("val_path", "")
+                self.output_dir = settings.get("output_dir", "")
                 self.epochs_input.setValue(settings.get("epochs", 20))
                 self.imgsz_input.setCurrentText(settings.get("imgsz", "640"))
                 self.device_select.setCurrentText(settings.get("device", "cuda"))
