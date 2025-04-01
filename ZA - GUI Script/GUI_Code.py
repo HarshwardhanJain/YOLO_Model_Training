@@ -10,6 +10,7 @@ from PyQt6.QtWidgets import (
     QSpinBox, QDoubleSpinBox, QComboBox, QLineEdit, QStackedWidget, QListWidget, QHBoxLayout, QTextEdit
 )
 from ultralytics import YOLO
+import multiprocessing
 
 
 class YOLOTrainer(QWidget):
@@ -229,9 +230,18 @@ class YOLOTrainer(QWidget):
             self.class_list.addItem(f"{class_index}: {class_name}")
             self.class_input.clear()
 
-    def train_model_command(self, model_path, yaml_path, device, epochs, imgsz, lr0, batch, output_dir):
+    def train_model_command(self, model_path, yaml_path, device, epochs, imgsz, lr0, batch, log_file):
         """Generate the command for training a YOLO model."""
-        return f'python -c "from ultralytics import YOLO; model = YOLO(\'{model_path}\'); model.train(data=\'{yaml_path}\', epochs={epochs}, imgsz={imgsz}, device=\'{device}\', lr0={lr0}, batch={batch});" > {output_dir}/log.txt'
+        return f'python -c "from ultralytics import YOLO; model = YOLO(\'{model_path}\'); model.train(data=\'{yaml_path}\', epochs={epochs}, imgsz={imgsz}, device=\'{device}\', lr0={lr0}, batch={batch});" > {log_file}'
+
+    @staticmethod
+    def run_training(model_path, yaml_path, device, epochs, imgsz, lr0, batch, log_file):
+        """Run the training command in a subprocess."""
+        command = f'python -c "from ultralytics import YOLO; model = YOLO(\'{model_path}\'); model.train(data=\'{yaml_path}\', epochs={epochs}, imgsz={imgsz}, device=\'{device}\', lr0={lr0}, batch={batch});" > {log_file}'
+        try:
+            subprocess.run(command, shell=True, check=True)
+        except subprocess.CalledProcessError as e:
+            print(f"Error during training: {e}")
 
     def start_training(self):
         if not all([self.model_paths, self.dataset_path, self.train_path, self.val_path, self.output_dir]):
@@ -259,13 +269,16 @@ class YOLOTrainer(QWidget):
         lr0 = self.lr_input.value()
         batch = self.batch_input.value()
 
-        # Create unique output directories for each model
+        # Create unique output directories and log files for each model
         for i, model_path in enumerate(self.model_paths):
             model_output_dir = os.path.join(self.output_dir, f"output_model_{i+1}")
             os.makedirs(model_output_dir, exist_ok=True)
 
-            # Generate the command for training
-            command = self.train_model_command(model_path, yaml_path, device, epochs, imgsz, lr0, batch, model_output_dir)
+            # Generate a unique log file for each process
+            log_file = os.path.join(model_output_dir, "log.txt")
+
+            # Create the command to run in a new terminal
+            command = f'python -c "from ultralytics import YOLO; model = YOLO(\'{model_path}\'); model.train(data=\'{yaml_path}\', epochs={epochs}, imgsz={imgsz}, device=\'{device}\', lr0={lr0}, batch={batch});" > "{log_file}"'
 
             # Launch the training process in a new terminal window
             try:
