@@ -4,9 +4,6 @@ import yaml
 import torch
 import json
 from PyQt6.QtCore import Qt
-from PyQt6.QtGui import QIcon, QPixmap, QFont, QColor, QPalette, QBrush
-from PyQt6.QtCore import QSize, QRect, QPoint, Qt as QtCore
-from PyQt6.QtGui import QPalette, QColor, QBrush, QFont, QIcon, QPixmap
 from PyQt6.QtWidgets import (
     QApplication, QWidget, QVBoxLayout, QLabel, QPushButton, QFileDialog,
     QSpinBox, QDoubleSpinBox, QComboBox, QLineEdit, QStackedWidget, QListWidget, QHBoxLayout, QTextEdit
