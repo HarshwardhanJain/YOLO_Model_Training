@@ -1,16 +1,16 @@
 import sys
-import subprocess
 import os
+import json
 import yaml
 import torch
-import json
-import multiprocessing
+import subprocess
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
     QApplication, QWidget, QVBoxLayout, QLabel, QPushButton, QFileDialog,
     QSpinBox, QDoubleSpinBox, QComboBox, QLineEdit, QStackedWidget, QListWidget, QHBoxLayout, QTextEdit
 )
 from ultralytics import YOLO
+
 
 class YOLOTrainer(QWidget):
 
@@ -38,7 +38,9 @@ class YOLOTrainer(QWidget):
         self.init_page_two()
         self.init_page_three()
 
-        self.load_settings()
+        # Load the last used output directory and settings
+        if self.load_last_output_dir():
+            self.load_settings()
         self.stack.setCurrentIndex(0)
 
     def init_page_one(self):
@@ -135,7 +137,7 @@ class YOLOTrainer(QWidget):
         layout.addWidget(self.train_button)
 
         self.previous_button = QPushButton("Previous")
-        self.previous_button.clicked.connect(lambda: self.stack.setCurrentIndex(1))
+        self.previous_button.clicked.connect(lambda: self.stack.setCurrentIndex (1))
         layout.addWidget(self.previous_button)
 
         logs_label = QLabel("Training Logs:")
@@ -216,6 +218,8 @@ class YOLOTrainer(QWidget):
         if folder_path:
             self.output_dir = folder_path
             self.output_label.setText(f"Selected Output Directory: {folder_path}")
+            self.save_last_output_dir()  # Save the last used output directory
+            self.load_settings()  # Load settings from the selected output directory
 
     def add_class(self):
         class_name = self.class_input.text().strip()
@@ -234,6 +238,7 @@ class YOLOTrainer(QWidget):
             self.logs.append("Error: Please select all paths before training.")
             return
 
+        self.save_settings()  # Save settings before starting training
         self.logs.append("Starting Training...")
         config_data = {
             "path": self.dataset_path,
@@ -247,9 +252,9 @@ class YOLOTrainer(QWidget):
 
         device = self.device_select.currentText()
         if device == "cuda" and not torch.cuda.is_available():
-            device = "cpu"
+            device = "cpu"  # Corrected line
 
-        epochs = self.epochs_input.value()
+        epochs = self.epochs_input.value()  # Corrected line
         imgsz = self.imgsz_input.currentText()
         lr0 = self.lr_input.value()
         batch = self.batch_input.value()
@@ -279,11 +284,19 @@ class YOLOTrainer(QWidget):
                 self.logs.append(f"Error starting training for model {i+1}: {e}")
 
         self.logs.append("All training processes started in separate terminals!")
-        self.save_settings()
 
     def save_settings(self):
+        if not self.output_dir:
+            self.logs.append("Error: Output directory not selected. Cannot save settings.")
+            return
+
+        # Ensure the output directory exists
+        os.makedirs(self.output_dir, exist_ok=True)
+
+        # Save all settings in the output directory
+        settings_path = os.path.join(self.output_dir, "settings.json")
         settings = {
-            "model_paths": self.model_paths,
+            "model_paths": self.model_paths,  # Save absolute paths of selected models
             "dataset_path": self.dataset_path,
             "train_path": self.train_path,
             "val_path": self.val_path,
@@ -291,15 +304,24 @@ class YOLOTrainer(QWidget):
             "epochs": self.epochs_input.value(),
             "imgsz": self.imgsz_input.currentText(),
             "device": self.device_select.currentText(),
+            "lr": self.lr_input.value(),
+            "batch": self.batch_input.value(),
+            "classes": list(self.class_names.values()),  # Save as a list
         }
-        with open(os.path.join(self.output_dir, self.settings_file), "w") as f:
+        with open(settings_path, "w") as f:
             json.dump(settings, f)
+        self.logs.append(f"Settings saved to {settings_path}")
 
     def load_settings(self):
-        if os.path.exists(self.settings_file):
-            with open(self.settings_file, "r") as f:
+        if not self.output_dir:
+            self.logs.append("Error: Output directory not selected. Cannot load settings.")
+            return
+
+        settings_path = os.path.join(self.output_dir, "settings.json")
+        if os.path.exists(settings_path):
+            with open(settings_path, "r") as f:
                 settings = json.load(f)
-                self.model_paths = settings.get("model_paths", [])
+                self.model_paths = settings.get("model_paths", [])  # Load absolute paths of selected models
                 self.dataset_path = settings.get("dataset_path", "")
                 self.train_path = settings.get("train_path", "")
                 self.val_path = settings.get("val_path", "")
@@ -307,6 +329,48 @@ class YOLOTrainer(QWidget):
                 self.epochs_input.setValue(settings.get("epochs", 20))
                 self.imgsz_input.setCurrentText(settings.get("imgsz", "640"))
                 self.device_select.setCurrentText(settings.get("device", "cuda"))
+                self.lr_input.setValue(settings.get("lr", 0.001))
+                self.batch_input.setValue(settings.get("batch", 8))
+                
+                # Load classes from the list
+                self.class_names = {i: name for i, name in enumerate(settings.get("classes", []))}
+                
+                # Update the class list in the UI
+                self.class_list.clear()
+                for index, class_name in self.class_names.items():
+                    self.class_list.addItem(f"{index}: {class_name}")
+
+                # Update the UI with loaded paths
+                self.dataset_label.setText(f"Selected Dataset: {self.dataset_path}")
+                self.train_label.setText(f"Selected Train: {self.train_path}")
+                self.val_label.setText(f"Selected Validation: {self.val_path}")
+                self.model_label.setText(f"Selected Models: {', '.join([os.path.basename(p) for p in self.model_paths])}")
+            
+            self.logs.append(f"Settings loaded from {settings_path}")
+        else:
+            self.logs.append("No settings file found in the output directory.")
+
+    def save_last_output_dir(self):
+        """Save the last used output directory to a file in the user's home directory."""
+        if self.output_dir:
+            home_dir = os.path.expanduser("~")  # Get the user's home directory
+            last_output_dir_file = os.path.join(home_dir, "last_output_dir.txt")
+            with open(last_output_dir_file, "w") as f:
+                f.write(self.output_dir)
+
+    def load_last_output_dir(self):
+        """Load the last used output directory from a file in the user's home directory."""
+        home_dir = os.path.expanduser("~")  # Get the user's home directory
+        last_output_dir_file = os.path.join(home_dir, "last_output_dir.txt")
+        if os.path.exists(last_output_dir_file):
+            with open(last_output_dir_file, "r") as f:
+                self.output_dir = f.read().strip()
+                if os.path.exists(self.output_dir):  # Check if the directory still exists
+                    self.output_label.setText(f"Selected Output Directory: {self.output_dir}")
+                    return True
+                else:
+                    self.logs.append("Last used output directory no longer exists.")
+        return False
 
 
 if __name__ == "__main__":
