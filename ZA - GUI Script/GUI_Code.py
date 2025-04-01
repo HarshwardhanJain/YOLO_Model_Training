@@ -1,8 +1,10 @@
 import sys
+import subprocess
 import os
 import yaml
 import torch
 import json
+import multiprocessing
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
     QApplication, QWidget, QVBoxLayout, QLabel, QPushButton, QFileDialog,
@@ -10,6 +12,22 @@ from PyQt6.QtWidgets import (
 )
 from ultralytics import YOLO
 
+def train_model_command(model_path, yaml_path, device, epochs, imgsz, lr0, batch, output_dir):
+    """Generate the command for training a YOLO model."""
+    return f'python -c "from ultralytics import YOLO; model = YOLO(\'{model_path}\'); model.train(data=\'{yaml_path}\', epochs={epochs}, imgsz={imgsz}, device=\'{device}\', lr0={lr0}, batch={batch});" > {output_dir}/log.txt'
+
+# Define train_model function at the top
+def train_model(model_path, yaml_path, device, epochs, imgsz, lr0, batch):
+    """Function to train a YOLO model in a separate process."""
+    model = YOLO(model_path)
+    model.train(
+        data=yaml_path,
+        epochs=epochs,
+        imgsz=int(imgsz),
+        device=device,
+        lr0=lr0,
+        batch=batch,
+    )
 
 class YOLOTrainer(QWidget):
 
@@ -24,7 +42,7 @@ class YOLOTrainer(QWidget):
         self.layout.addWidget(self.stack)
         self.setLayout(self.layout)
 
-        self.model_path = None
+        self.model_paths = []  # List for storing multiple models
         self.dataset_path = None
         self.train_path = None
         self.val_path = None
@@ -36,21 +54,20 @@ class YOLOTrainer(QWidget):
         self.init_page_two()
         self.init_page_three()
 
-        # Load previous settings
         self.load_settings()
-
         self.stack.setCurrentIndex(0)
 
     def init_page_one(self):
         page = QWidget()
         layout = QVBoxLayout()
 
-        self.model_label = QLabel("Select YOLO Model (.pt): Not selected")
+        self.model_count_input = self.create_spinbox("Number of Models:", 1, 10, 1, layout)
+        self.model_label = QLabel("Select YOLO Models (.pt): Not selected")
         self.model_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(self.model_label)
 
-        self.model_button = QPushButton("Browse Model")
-        self.model_button.clicked.connect(self.select_model)
+        self.model_button = QPushButton("Browse Models")
+        self.model_button.clicked.connect(self.select_models)
         layout.addWidget(self.model_button)
 
         self.epochs_input = self.create_spinbox("Epochs:", 1, 999, 20, layout)
@@ -126,7 +143,7 @@ class YOLOTrainer(QWidget):
         layout.addWidget(self.train_button)
 
         self.previous_button = QPushButton("Previous")
-        self.previous_button.clicked.connect(lambda: self.stack.setCurrentIndex(1))  # Go back to Page 2
+        self.previous_button.clicked.connect(lambda: self.stack.setCurrentIndex(1))
         layout.addWidget(self.previous_button)
 
         logs_label = QLabel("Training Logs:")
@@ -174,11 +191,15 @@ class YOLOTrainer(QWidget):
         layout.addLayout(hbox)
         return input_box
 
-    def select_model(self):
-        file_path, _ = QFileDialog.getOpenFileName(self, "Select YOLO Model", "", "YOLO Model (*.pt)")
-        if file_path:
-            self.model_path = file_path
-            self.model_label.setText(f"Selected Model: {os.path.basename(file_path)}")
+    def select_models(self):
+        num_models = self.model_count_input.value()
+        self.model_paths = []
+        for _ in range(num_models):
+            file_path, _ = QFileDialog.getOpenFileName(self, "Select YOLO Model", "", "YOLO Model (*.pt)")
+            if file_path:
+                self.model_paths.append(file_path)
+        if self.model_paths:
+            self.model_label.setText(f"Selected Models: {', '.join([os.path.basename(p) for p in self.model_paths])}")
 
     def select_dataset(self):
         folder_path = QFileDialog.getExistingDirectory(self, "Select Dataset Folder")
@@ -207,50 +228,58 @@ class YOLOTrainer(QWidget):
             self.class_input.clear()
 
     def start_training(self):
-        if not all([self.model_path, self.dataset_path, self.train_path, self.val_path]):
-            print("Error: Please select all paths before training.")
+        if not all([self.model_paths, self.dataset_path, self.train_path, self.val_path]):
+            self.logs.append("Error: Please select all paths before training.")
             return
 
-        # Show logs
         self.logs.append("Starting Training...")
-
         config_data = {
             "path": self.dataset_path,
             "train": self.train_path,
             "val": self.val_path,
             "names": self.class_names,
         }
-
         yaml_path = os.path.join(self.dataset_path, "config.yaml")
         with open(yaml_path, "w") as f:
             yaml.dump(config_data, f, default_flow_style=False)
 
-        # Check for available GPU
         device = self.device_select.currentText()
-        if device == "cuda" and torch.cuda.is_available():
-            device = "cuda"
-        else:
+        if device == "cuda" and not torch.cuda.is_available():
             device = "cpu"
-        self.logs.append(f"Using device: {device}")
 
-        # Load the model
-        model = YOLO(self.model_path)
-        model.train(
-            data=yaml_path,
-            epochs=self.epochs_input.value(),
-            imgsz=int(self.imgsz_input.currentText()),
-            device=device,
-            lr0=self.lr_input.value(),
-            batch=self.batch_input.value(),
-        )
+        epochs = self.epochs_input.value()
+        imgsz = self.imgsz_input.currentText()
+        lr0 = self.lr_input.value()
+        batch = self.batch_input.value()
 
-        self.logs.append("Training complete!")
+        # Create unique output directories for each model
+        for i, model_path in enumerate(self.model_paths):
+            output_dir = f"output_model_{i+1}"
+            os.makedirs(output_dir, exist_ok=True)
+
+            # Generate Python command for training
+            command = (
+                f"python -c \"from ultralytics import YOLO; "
+                f"model = YOLO('{model_path}'); "
+                f"model.train(data='{yaml_path}', epochs={epochs}, imgsz={imgsz}, "
+                f"device='{device}', lr0={lr0}, batch={batch});\""
+            )
+
+            # Launch Command Prompt window and redirect output to logs
+            subprocess.Popen(
+                f'start cmd.exe /K "{command}" > {output_dir}/log.txt',
+                shell=True,
+            )
+
+        self.logs.append("Training processes started in separate terminals!")
         self.save_settings()
 
     def save_settings(self):
         settings = {
-            "model_path": self.model_path,
+            "model_paths": self.model_paths,
             "dataset_path": self.dataset_path,
+            "train_path": self.train_path,
+            "val_path": self.val_path,
             "epochs": self.epochs_input.value(),
             "imgsz": self.imgsz_input.currentText(),
             "device": self.device_select.currentText(),
@@ -262,8 +291,10 @@ class YOLOTrainer(QWidget):
         if os.path.exists(self.settings_file):
             with open(self.settings_file, "r") as f:
                 settings = json.load(f)
-                self.model_path = settings.get("model_path", "")
+                self.model_paths = settings.get("model_paths", [])
                 self.dataset_path = settings.get("dataset_path", "")
+                self.train_path = settings.get("train_path", "")
+                self.val_path = settings.get("val_path", "")
                 self.epochs_input.setValue(settings.get("epochs", 20))
                 self.imgsz_input.setCurrentText(settings.get("imgsz", "640"))
                 self.device_select.setCurrentText(settings.get("device", "cuda"))
