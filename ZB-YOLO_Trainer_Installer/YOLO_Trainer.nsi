@@ -49,12 +49,8 @@ CheckPythonVersion:
 
 InstallPython:
     MessageBox MB_OK "Python 3.11.4 not found. Downloading and installing..."
-    NSISdl::download "https://www.python.org/ftp/python/3.11.4/python-3.11.4-amd64.exe" "$INSTDIR\python_installer.exe"
-    Pop $0
-    StrCmp $0 "success" +3
-    MessageBox MB_ICONSTOP "Failed to download Python installer. Please check your internet connection."
-    Abort
-    ExecWait '"$INSTDIR\python_installer.exe" /quiet InstallAllUsers=1 PrependPath=1'
+    ExecWait 'powershell -Command "& {Invoke-WebRequest -Uri https://www.python.org/ftp/python/3.11.4/python-3.11.4-amd64.exe -OutFile $INSTDIR\python_installer.exe}"'
+    ExecWait 'powershell -Command "& {Start-Process -FilePath $INSTDIR\python_installer.exe -ArgumentList \"/quiet InstallAllUsers=1 PrependPath=1\" -Wait}"'
     Delete "$INSTDIR\python_installer.exe"
     StrCpy $PythonInstalledByInstaller 1
     Goto PythonCheckComplete
@@ -72,8 +68,8 @@ PythonCheckComplete:
 
 InstallVSCode:
     MessageBox MB_OK "VS Code not found. Downloading and installing..."
-    NSISdl::download "https://code.visualstudio.com/sha/download?build=stable&os=win32-x64-user" "$INSTDIR\VSCodeSetup.exe"
-    ExecWait "$INSTDIR\VSCodeSetup.exe /silent /verysilent /norestart"
+    ExecWait 'powershell -Command "& {Invoke-WebRequest -Uri https://code.visualstudio.com/sha/download?build=stable&os=win32-x64-user -OutFile $INSTDIR\VSCodeSetup.exe}"'
+    ExecWait 'powershell -Command "& {Start-Process -FilePath $INSTDIR\VSCodeSetup.exe -ArgumentList \"/silent /verysilent /norestart\" -Wait}"'
     Delete "$INSTDIR\VSCodeSetup.exe"
     Goto VSCodeCheckComplete
 
@@ -89,8 +85,8 @@ VSCodeCheckComplete:
 
 InstallCuda:
     MessageBox MB_OK "CUDA 11.8 not found. Downloading and installing..."
-    NSISdl::download "https://developer.download.nvidia.com/compute/cuda/11.8.0/network_installers/cuda_11.8.0_win10_network.exe" "$INSTDIR\cuda_installer.exe"
-    ExecWait "$INSTDIR\cuda_installer.exe -s"
+    ExecWait 'powershell -Command "& {Invoke-WebRequest -Uri https://developer.download.nvidia.com/compute/cuda/11.8.0/network_installers/cuda_11.8.0_win10_network.exe -OutFile $INSTDIR\cuda_installer.exe}"'
+    ExecWait 'powershell -Command "& {Start-Process -FilePath $INSTDIR\cuda_installer.exe -ArgumentList \"-s\" -Wait}"'
     Delete "$INSTDIR\cuda_installer.exe"
     StrCpy $CUDAInstalledByInstaller 1
     Goto CudaCheckComplete
