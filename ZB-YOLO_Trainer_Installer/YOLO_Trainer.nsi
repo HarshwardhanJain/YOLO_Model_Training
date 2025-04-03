@@ -3,6 +3,7 @@ Outfile "YOLO_Trainer_Installer.exe"
 
 InstallDir "$PROGRAMFILES\YOLOTrainer"
 RequestExecutionLevel admin  ; Ensure admin privileges
+SilentInstall silent         ; Enable silent installation
 ShowInstDetails show
 
 ; Check if already installed and show Uninstall option
@@ -17,6 +18,8 @@ Var PythonInstalledPath
 Var PythonVersionCheck
 Var VSCodeInstalled
 Var CUDAInstalled
+Var PythonInstalledByInstaller
+Var CUDAInstalledByInstaller
 
 Section "Install YOLO Trainer"
 
@@ -37,14 +40,18 @@ CheckPythonVersion:
     ; Properly check Python version
     nsExec::ExecToStack '"$PythonInstalledPath\python.exe" -c "import sys; print(sys.version)"'
     Pop $PythonVersionCheck
-    StrCpy $PythonVersionCheck $PythonVersionCheck 6  ; Get first 6 characters
-    StrCmp $PythonVersionCheck "3.11.4" PythonFound
+    StrCmp $PythonVersionCheck "3.11.4" PythonFound InstallPython  ; If version is not 3.11.4, install it
 
 InstallPython:
     MessageBox MB_OK "Python 3.11.4 not found. Downloading and installing..."
     NSISdl::download "https://www.python.org/ftp/python/3.11.4/python-3.11.4-amd64.exe" "$INSTDIR\python_installer.exe"
+    Pop $0
+    StrCmp $0 "success" +3
+    MessageBox MB_ICONSTOP "Failed to download Python installer. Please check your internet connection."
+    Abort
     ExecWait "$INSTDIR\python_installer.exe /quiet InstallAllUsers=1 PrependPath=1"
     Delete "$INSTDIR\python_installer.exe"
+    StrCpy $PythonInstalledByInstaller 1
     Goto PythonCheckComplete
 
 PythonFound:
@@ -77,6 +84,7 @@ InstallCuda:
     NSISdl::download "https://developer.download.nvidia.com/compute/cuda/11.8.0/network_installers/cuda_11.8.0_win10_network.exe" "$INSTDIR\cuda_installer.exe"
     ExecWait "$INSTDIR\cuda_installer.exe -s"
     Delete "$INSTDIR\cuda_installer.exe"
+    StrCpy $CUDAInstalledByInstaller 1
     Goto CudaCheckComplete
 
 CudaFound:
@@ -109,11 +117,7 @@ CudaCheckComplete:
     WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\YOLOTrainer" "UninstallString" '"$INSTDIR\uninstall.exe"'
     WriteUninstaller "$INSTDIR\uninstall.exe"
 
-    ; ==== Enable Silent Installation ====
-    SilentInstall silent
-
     ; ==== Log Installation ====
-    LogSet on
     FileOpen $0 "$INSTDIR\install_log.txt" w
     FileWrite $0 "Installation completed successfully."
     FileClose $0
@@ -139,6 +143,7 @@ Section "Uninstall"
     Delete "$SMPROGRAMS\YOLOTrainer\YOLOTrainer.lnk"
 
     ; If Python was installed by the installer, uninstall it
+    StrCmp $PythonInstalledByInstaller 1 0 SkipPythonUninstall
     MessageBox MB_OKCANCEL "Do you want to uninstall Python 3.11.4?" IDOK UninstallPython
     Goto SkipPythonUninstall
 
@@ -148,6 +153,7 @@ UninstallPython:
 SkipPythonUninstall:
 
     ; If CUDA was installed by the installer, uninstall it
+    StrCmp $CUDAInstalledByInstaller 1 0 SkipCudaUninstall
     MessageBox MB_OKCANCEL "Do you want to uninstall CUDA 11.8?" IDOK UninstallCuda
     Goto SkipCudaUninstall
 
