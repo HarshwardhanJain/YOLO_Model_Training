@@ -3,7 +3,7 @@ Outfile "YOLO_Trainer_Installer.exe"
 
 InstallDir "$PROGRAMFILES\YOLOTrainer"
 RequestExecutionLevel admin  ; Ensure admin privileges
-SilentInstall silent         ; Enable silent installation
+; SilentInstall silent         ; Enable silent installation
 ShowInstDetails show
 
 ; Check if already installed and show Uninstall option
@@ -39,8 +39,14 @@ CheckPythonVersion:
 
     ; Properly check Python version
     nsExec::ExecToStack '"$PythonInstalledPath\python.exe" -c "import sys; print(sys.version)"'
-    Pop $PythonVersionCheck
-    StrCmp $PythonVersionCheck "3.11.4" PythonFound InstallPython  ; If version is not 3.11.4, install it
+    Pop $PythonVersionCheck  ; Pop the return code (not needed here)
+    Pop $PythonVersionCheck  ; Pop the output (e.g., "3.11.4 (tags/v3.11.4:d2340ef, ...)")
+
+    ; Extract the first part of the version string (e.g., "3.11.4")
+    StrCpy $PythonVersionCheck $PythonVersionCheck 5  ; Extract the first 5 characters (e.g., "3.11.")
+
+    ; Compare the extracted version
+    StrCmp $PythonVersionCheck "3.11." PythonFound InstallPython  ; If version is not 3.11.x, install it
 
 InstallPython:
     MessageBox MB_OK "Python 3.11.4 not found. Downloading and installing..."
@@ -49,7 +55,7 @@ InstallPython:
     StrCmp $0 "success" +3
     MessageBox MB_ICONSTOP "Failed to download Python installer. Please check your internet connection."
     Abort
-    ExecWait "$INSTDIR\python_installer.exe /quiet InstallAllUsers=1 PrependPath=1"
+    ExecWait '"$INSTDIR\python_installer.exe" /quiet InstallAllUsers=1 PrependPath=1'
     Delete "$INSTDIR\python_installer.exe"
     StrCpy $PythonInstalledByInstaller 1
     Goto PythonCheckComplete
