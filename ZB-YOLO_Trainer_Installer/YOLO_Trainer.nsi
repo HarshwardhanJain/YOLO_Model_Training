@@ -16,7 +16,6 @@ UninstPage instfiles
 
 Var PythonInstalledPath
 Var PythonVersionCheck
-Var VSCodeInstalled
 Var CUDAInstalled
 Var PythonInstalledByInstaller
 Var CUDAInstalledByInstaller
@@ -66,17 +65,20 @@ PythonFound:
 PythonCheckComplete:
 
     ; ==== Check if VS Code is Installed ====
-    ReadRegStr $VSCodeInstalled HKLM "SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{C8C4C43E-4F2F-4F9F-823D-F774E0B1B34A}" "DisplayName"
-    StrCmp $VSCodeInstalled "" InstallVSCode 0
-
-    MessageBox MB_OK "VS Code is already installed."
-    Goto VSCodeCheckComplete
+    ; Run the command to check for VS Code version
+    nsExec::ExecToStack 'cmd /C code --version'
+    Pop $0  ; Pop the return code
+    StrCmp $0 "0" VSCodeFound InstallVSCode  ; If return code is 0, VS Code is found
 
 InstallVSCode:
     MessageBox MB_OK "VS Code not found. Downloading and installing..."
     NSISdl::download "https://code.visualstudio.com/sha/download?build=stable&os=win32-x64-user" "$INSTDIR\VSCodeSetup.exe"
     ExecWait "$INSTDIR\VSCodeSetup.exe /silent /verysilent /norestart"
     Delete "$INSTDIR\VSCodeSetup.exe"
+    Goto VSCodeCheckComplete
+
+VSCodeFound:
+    MessageBox MB_OK "VS Code is already installed."
 
 VSCodeCheckComplete:
 
