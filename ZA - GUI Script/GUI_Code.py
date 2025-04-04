@@ -55,11 +55,14 @@ class YOLOTrainer(QWidget):
         self.model_button.clicked.connect(self.select_models)
         layout.addWidget(self.model_button)
 
+        # Add parameters in the specified order
         self.epochs_input = self.create_spinbox("Epochs:", 1, 999, 20, layout)
         self.imgsz_input = self.create_combobox("Image Size:", ["320", "416", "512", "640", "1280"], 3, layout)
         self.device_select = self.create_combobox("Select Device:", ["cuda", "cpu"], 0, layout)
         self.lr_input = self.create_doublespinbox("Learning Rate:", 0.000001, 1.0, 0.001, layout)
         self.batch_input = self.create_spinbox("Batch Size:", 1, 999, 8, layout)
+        self.workers_input = self.create_spinbox("Workers:", 1, 999, 1, layout)  # Added workers
+        self.patience_input = self.create_spinbox("Patience:", 1, 999, 10, layout)  # Added patience
 
         self.output_label = QLabel("Select Output Directory: Not selected")
         self.output_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -270,6 +273,8 @@ class YOLOTrainer(QWidget):
         imgsz = int(self.imgsz_input.currentText())
         lr0 = self.lr_input.value()
         batch = self.batch_input.value()
+        workers = self.workers_input.value()  # Added workers
+        patience = self.patience_input.value()  # Added patience
 
         # Create unique output directories and log files for each model
         for i, model_path in enumerate(self.model_paths):
@@ -291,7 +296,7 @@ class YOLOTrainer(QWidget):
             log_file = os.path.join(model_output_dir, "log.txt")
 
             # Create the command to run in a new terminal
-            command = f'"{sys.executable}" -c "from ultralytics import YOLO; model = YOLO(\'{model_path}\'); model.train(data=\'{yaml_path}\', epochs={epochs}, imgsz={imgsz}, device=\'{device}\', lr0={lr0}, batch={batch});" > "{log_file}"'
+            command = f'"{sys.executable}" -c "from ultralytics import YOLO; model = YOLO(\'{model_path}\'); model.train(data=\'{yaml_path}\', epochs={epochs}, imgsz={imgsz}, device=\'{device}\', lr0={lr0}, batch={batch}, workers={workers}, patience={patience});" > "{log_file}"'
 
             # Launch the training process in a new terminal window
             try:
@@ -372,10 +377,12 @@ class YOLOTrainer(QWidget):
             "val_path": self.val_path,
             "output_dir": self.output_dir,
             "epochs": self.epochs_input.value(),
-            "imgsz": int(self.imgsz_input.currentText()),  # Save as int
+            "imgsz": int(self.imgsz_input.currentText()),
             "device": self.device_select.currentText(),
             "lr": self.lr_input.value(),
             "batch": self.batch_input.value(),
+            "workers": self.workers_input.value(),
+            "patience": self.patience_input.value(),
             "classes": list(self.class_names.values()),  # Save as a list
         }
         with open(settings_path, "w") as f:
@@ -409,6 +416,8 @@ class YOLOTrainer(QWidget):
             self.device_select.setCurrentText(settings.get("device", "cuda"))
             self.lr_input.setValue(settings.get("lr", 0.001))
             self.batch_input.setValue(settings.get("batch", 8))
+            self.workers_input.setValue(settings.get("workers", 1))  # Added workers
+            self.patience_input.setValue(settings.get("patience", 10))  # Added patience
             
             # Load classes from the list
             self.class_names = {i: name for i, name in enumerate(settings.get("classes", []))}
