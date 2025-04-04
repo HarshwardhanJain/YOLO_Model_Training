@@ -324,6 +324,10 @@ class YOLOTrainer(QWidget):
         if not self.output_dir:
             return
 
+        # Save the current scroll position
+        scrollbar = self.logs.verticalScrollBar()
+        scroll_position = scrollbar.value()
+
         all_logs = ""
         for i in range(len(self.model_paths)):
             model_output_dir = os.path.join(self.output_dir, f"output_model_{i+1}")
@@ -333,7 +337,16 @@ class YOLOTrainer(QWidget):
                     log_content = f.read()
                     all_logs += f"\nModel {i+1} Logs:\n{log_content}\n"
 
-        self.logs.setPlainText(all_logs)  # Replace instead of appending
+        # Update the logs
+        self.logs.setPlainText(all_logs)
+
+        # Restore the scroll position
+        scrollbar.setValue(scroll_position)
+
+    def closeEvent(self, event):
+        """Override the close event to clear the logs before closing the GUI."""
+        self.logs.clear()  # Clear the logs
+        event.accept()  # Accept the close event
 
     def save_logs(self):
         if self.logs.toPlainText():
