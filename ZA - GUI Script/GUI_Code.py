@@ -4,7 +4,7 @@ import json
 import yaml
 import torch
 import subprocess
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtWidgets import (
     QApplication, QWidget, QVBoxLayout, QLabel, QPushButton, QFileDialog,
     QSpinBox, QDoubleSpinBox, QComboBox, QLineEdit, QStackedWidget, QListWidget, QHBoxLayout, QTextEdit
@@ -133,12 +133,16 @@ class YOLOTrainer(QWidget):
         self.add_class_button.clicked.connect(self.add_class)
         layout.addWidget(self.add_class_button)
 
+        self.remove_class_button = QPushButton("Remove Selected Class")
+        self.remove_class_button.clicked.connect(self.remove_class)
+        layout.addWidget(self.remove_class_button)
+
         self.train_button = QPushButton("Start Training")
         self.train_button.clicked.connect(self.start_training)
         layout.addWidget(self.train_button)
 
         self.previous_button = QPushButton("Previous")
-        self.previous_button.clicked.connect(lambda: self.stack.setCurrentIndex (1))
+        self.previous_button.clicked.connect(lambda: self.stack.setCurrentIndex(1))
         layout.addWidget(self.previous_button)
 
         logs_label = QLabel("Training Logs:")
@@ -148,6 +152,11 @@ class YOLOTrainer(QWidget):
         self.logs = QTextEdit()
         self.logs.setReadOnly(True)
         layout.addWidget(self.logs)
+
+        # Timer for live log updates
+        self.log_timer = QTimer()
+        self.log_timer.timeout.connect(self.update_logs)
+        self.log_timer.start(1000)  # Update every second
 
         page.setLayout(layout)
         self.stack.addWidget(page)
@@ -230,14 +239,21 @@ class YOLOTrainer(QWidget):
             self.class_list.addItem(f"{class_index}: {class_name}")
             self.class_input.clear()
 
+    def remove_class(self):
+        selected_item = self.class_list.currentItem()
+        if selected_item:
+            class_index = int(selected_item.text().split(":")[0])
+            del self.class_names[class_index]
+            self.class_list.takeItem(self.class_list.row(selected_item))
+
     def train_model_command(self, model_path, yaml_path, device, epochs, imgsz, lr0, batch, log_file):
         """Generate the command for training a YOLO model."""
-        return f'python -c "from ultralytics import YOLO; model = YOLO(\'{model_path}\'); model.train(data=\'{yaml_path}\', epochs={epochs}, imgsz={imgsz}, device=\'{device}\', lr0={lr0}, batch={batch});" > {log_file}'
+        return f'"{sys.executable}" -c "from ultralytics import YOLO; model = YOLO(\'{model_path}\'); model.train(data=\'{yaml_path}\', epochs={epochs}, imgsz={imgsz}, device=\'{device}\', lr0={lr0}, batch={batch});" > {log_file}'
 
     @staticmethod
     def run_training(model_path, yaml_path, device, epochs, imgsz, lr0, batch, log_file):
         """Run the training command in a subprocess."""
-        command = f'python -c "from ultralytics import YOLO; model = YOLO(\'{model_path}\'); model.train(data=\'{yaml_path}\', epochs={epochs}, imgsz={imgsz}, device=\'{device}\', lr0={lr0}, batch={batch});" > {log_file}'
+        command = f'"{sys.executable}" -c "from ultralytics import YOLO; model = YOLO(\'{model_path}\'); model.train(data=\'{yaml_path}\', epochs={epochs}, imgsz={imgsz}, device=\'{device}\', lr0={lr0}, batch={batch});" > {log_file}'
         try:
             subprocess.run(command, shell=True, check=True)
         except subprocess.CalledProcessError as e:
@@ -248,24 +264,19 @@ class YOLOTrainer(QWidget):
             self.logs.append("Error: Please select all paths before training.")
             return
 
+        if not self.class_names:
+            self.logs.append("Error: No classes defined.")
+            return
+
         self.save_settings()  # Save settings before starting training
         self.logs.append("Starting Training...")
-        config_data = {
-            "path": self.dataset_path,
-            "train": self.train_path,
-            "val": self.val_path,
-            "names": self.class_names,
-        }
-        yaml_path = os.path.join(self.dataset_path, "config.yaml")
-        with open(yaml_path, "w") as f:
-            yaml.dump(config_data, f, default_flow_style=False)
 
         device = self.device_select.currentText()
         if device == "cuda" and not torch.cuda.is_available():
-            device = "cpu"  # Corrected line
+            device = "cpu"
 
-        epochs = self.epochs_input.value()  # Corrected line
-        imgsz = self.imgsz_input.currentText()
+        epochs = self.epochs_input.value()
+        imgsz = int(self.imgsz_input.currentText())
         lr0 = self.lr_input.value()
         batch = self.batch_input.value()
 
@@ -274,11 +285,22 @@ class YOLOTrainer(QWidget):
             model_output_dir = os.path.join(self.output_dir, f"output_model_{i+1}")
             os.makedirs(model_output_dir, exist_ok=True)
 
+            # Generate a unique YAML config for each model
+            config_data = {
+                "path": self.dataset_path,
+                "train": self.train_path,
+                "val": self.val_path,
+                "names": self.class_names,
+            }
+            yaml_path = os.path.join(model_output_dir, "config.yaml")
+            with open(yaml_path, "w") as f:
+                yaml.dump(config_data, f, default_flow_style=False)
+
             # Generate a unique log file for each process
             log_file = os.path.join(model_output_dir, "log.txt")
 
             # Create the command to run in a new terminal
-            command = f'python -c "from ultralytics import YOLO; model = YOLO(\'{model_path}\'); model.train(data=\'{yaml_path}\', epochs={epochs}, imgsz={imgsz}, device=\'{device}\', lr0={lr0}, batch={batch});" > "{log_file}"'
+            command = f'"{sys.executable}" -c "from ultralytics import YOLO; model = YOLO(\'{model_path}\'); model.train(data=\'{yaml_path}\', epochs={epochs}, imgsz={imgsz}, device=\'{device}\', lr0={lr0}, batch={batch});" > "{log_file}"'
 
             # Launch the training process in a new terminal window
             try:
@@ -288,15 +310,35 @@ class YOLOTrainer(QWidget):
                         shell=True,
                     )
                 else:  # Linux or macOS
-                    subprocess.Popen(
-                        f'gnome-terminal -- bash -c "{command}; exec bash"',
-                        shell=True,
-                    )
+                    # Try gnome-terminal first, fallback to xterm if not available
+                    try:
+                        subprocess.Popen(
+                            f'gnome-terminal -- bash -c "{command}; exec bash"',
+                            shell=True,
+                        )
+                    except FileNotFoundError:
+                        subprocess.Popen(
+                            f'xterm -e "{command}"',
+                            shell=True,
+                        )
                 self.logs.append(f"Training process for model {i+1} started in a new terminal!")
             except Exception as e:
                 self.logs.append(f"Error starting training for model {i+1}: {e}")
 
         self.logs.append("All training processes started in separate terminals!")
+
+    def update_logs(self):
+        """Update the logs in real-time by reading from the log files."""
+        if not self.output_dir:
+            return
+
+        for i in range(len(self.model_paths)):
+            model_output_dir = os.path.join(self.output_dir, f"output_model_{i+1}")
+            log_file = os.path.join(model_output_dir, "log.txt")
+            if os.path.exists(log_file):
+                with open(log_file, "r") as f:
+                    log_content = f.read()
+                    self.logs.append(f"Model {i+1} Logs:\n{log_content}")
 
     def save_settings(self):
         if not self.output_dir:
@@ -315,7 +357,7 @@ class YOLOTrainer(QWidget):
             "val_path": self.val_path,
             "output_dir": self.output_dir,
             "epochs": self.epochs_input.value(),
-            "imgsz": self.imgsz_input.currentText(),
+            "imgsz": int(self.imgsz_input.currentText()),  # Save as int
             "device": self.device_select.currentText(),
             "lr": self.lr_input.value(),
             "batch": self.batch_input.value(),
@@ -340,7 +382,7 @@ class YOLOTrainer(QWidget):
                 self.val_path = settings.get("val_path", "")
                 self.output_dir = settings.get("output_dir", "")
                 self.epochs_input.setValue(settings.get("epochs", 20))
-                self.imgsz_input.setCurrentText(settings.get("imgsz", "640"))
+                self.imgsz_input.setCurrentText(str(settings.get("imgsz", 640)))  # Load as string
                 self.device_select.setCurrentText(settings.get("device", "cuda"))
                 self.lr_input.setValue(settings.get("lr", 0.001))
                 self.batch_input.setValue(settings.get("batch", 8))
