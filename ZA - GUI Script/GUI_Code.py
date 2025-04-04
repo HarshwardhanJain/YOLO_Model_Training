@@ -4,13 +4,28 @@ import json
 import yaml
 import torch
 import subprocess
-from PyQt6.QtCore import Qt, QTimer
+from PyQt6.QtCore import Qt, QTimer, QThread
 from PyQt6.QtWidgets import (
     QApplication, QWidget, QVBoxLayout, QLabel, QPushButton, QFileDialog,
     QSpinBox, QDoubleSpinBox, QComboBox, QLineEdit, QStackedWidget, QListWidget, QHBoxLayout, QTextEdit, QMessageBox
 )
 from ultralytics import YOLO
 
+class LogUpdater(QThread):
+    def __init__(self, output_dir, model_paths, parent=None):
+        super().__init__(parent)
+        self.output_dir = output_dir
+        self.model_paths = model_paths
+
+    def run(self):
+        all_logs = ""
+        for i, model_path in enumerate(self.model_paths):
+            model_output_dir = os.path.join(self.output_dir, f"output_model_{i+1}")
+            log_file = os.path.join(model_output_dir, "log.txt")
+            if os.path.exists(log_file):
+                with open(log_file, "r") as f:
+                    all_logs += f"\nModel {i+1} Logs:\n{f.read()}\n"
+        return all_logs
 
 class YOLOTrainer(QWidget):
 
@@ -251,7 +266,17 @@ class YOLOTrainer(QWidget):
         if selected_item:
             class_index = int(selected_item.text().split(":")[0])
             del self.class_names[class_index]
-            self.class_list.takeItem(self.class_list.row(selected_item))
+            self.class_names = {i: name for i, name in enumerate(self.class_names.values())}  # Re-indexing
+            self.class_list.clear()
+            for index, class_name in self.class_names.items():
+                self.class_list.addItem(f"{index}: {class_name}")
+
+    def validate_paths(self):
+        paths = [self.dataset_path, self.train_path, self.val_path, self.output_dir]
+        for path in paths:
+            if not os.path.exists(path):
+                return False
+        return True
 
     def start_training(self):
         if not all([self.model_paths, self.dataset_path, self.train_path, self.val_path, self.output_dir]):
@@ -260,6 +285,10 @@ class YOLOTrainer(QWidget):
 
         if not self.class_names:
             QMessageBox.critical(self, "Error", "No classes defined.")
+            return
+
+        if not self.validate_paths():
+            QMessageBox.critical(self, "Error", "One or more paths are invalid.")
             return
 
         self.save_settings()  # Save settings before starting training
@@ -300,32 +329,38 @@ class YOLOTrainer(QWidget):
 
             # Launch the training process in a new terminal window
             try:
-                self.logs.append(f"Launching training for model {i+1}...")
                 if os.name == "nt":  # Windows
                     subprocess.Popen(
                         f'start cmd.exe /K "{command}"',
                         shell=True,
                     )
                 else:  # Linux or macOS
-                    # Try gnome-terminal first, fallback to xterm if not available
+                    preferred_terminal = "gnome-terminal"  # Default to gnome-terminal
+                    fallback_terminal = "xterm"
+                    
+                    # Try launching with the preferred terminal
                     try:
                         subprocess.Popen(
-                            f'gnome-terminal -- bash -c "{command}; exec bash"',
+                            f'{preferred_terminal} -- bash -c "{command}; exec bash"',
                             shell=True,
                         )
                     except FileNotFoundError:
-                        subprocess.Popen(
-                            f'xterm -e "{command}"',
-                            shell=True,
-                        )
-                self.logs.append(f"Training process for model {i+1} started in a new terminal!")
+                        # Fallback to another terminal
+                        try:
+                            subprocess.Popen(
+                                f'{fallback_terminal} -e "{command}"',
+                                shell=True,
+                            )
+                        except FileNotFoundError:
+                            self.logs.append(f"Error: Unable to launch terminal. Tried {preferred_terminal} and {fallback_terminal}.")
             except Exception as e:
-                self.logs.append(f"Error starting training for model {i+1}: {e}")
+                self.logs.append(f"Error starting training: {e}")
+                QMessageBox.critical(self, "Error", f"Training could not be started: {str(e)}")
 
         self.logs.append("All training processes started in separate terminals!")
 
     def update_logs(self):
-        """Update the logs in real-time by reading from the log files."""
+        """Update the logs in real-time by reading from the log files incrementally."""
         if not self.output_dir:
             return
 
@@ -334,16 +369,20 @@ class YOLOTrainer(QWidget):
         scroll_position = scrollbar.value()
 
         all_logs = ""
+        max_lines_per_update = 100  # Limit the number of lines read at once
         for i in range(len(self.model_paths)):
             model_output_dir = os.path.join(self.output_dir, f"output_model_{i+1}")
             log_file = os.path.join(model_output_dir, "log.txt")
             if os.path.exists(log_file):
                 with open(log_file, "r") as f:
-                    log_content = f.read()
-                    all_logs += f"\nModel {i+1} Logs:\n{log_content}\n"
+                    log_content = f.readlines()[-max_lines_per_update:]  # Fetch only the last few lines
+                    all_logs += f"\nModel {i+1} Logs:\n{''.join(log_content)}\n"
 
-        # Update the logs
-        self.logs.setPlainText(all_logs)
+        # Update the logs in the UI
+        displayed_lines = self.logs.toPlainText().splitlines()
+        max_displayed_lines = 500  # Maximum number of lines to display in the UI
+        updated_logs = "\n".join(displayed_lines[-max_displayed_lines:] + all_logs.splitlines())
+        self.logs.setPlainText(updated_logs)
 
         # Restore the scroll position
         scrollbar.setValue(scroll_position)
@@ -440,8 +479,11 @@ class YOLOTrainer(QWidget):
         if self.output_dir:
             home_dir = os.path.expanduser("~")  # Get the user's home directory
             last_output_dir_file = os.path.join(home_dir, "last_output_dir.txt")
-            with open(last_output_dir_file, "w") as f:
-                f.write(self.output_dir)
+            if os.path.exists(self.output_dir) and os.access(self.output_dir, os.W_OK):
+                with open(last_output_dir_file, "w") as f:
+                    f.write(self.output_dir)
+            else:
+                self.logs.append("Last output directory is invalid or inaccessible.")
 
     def load_last_output_dir(self):
         """Load the last used output directory from a file in the user's home directory."""
