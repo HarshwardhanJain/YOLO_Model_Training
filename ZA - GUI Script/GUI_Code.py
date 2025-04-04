@@ -7,10 +7,9 @@ import subprocess
 from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtWidgets import (
     QApplication, QWidget, QVBoxLayout, QLabel, QPushButton, QFileDialog,
-    QSpinBox, QDoubleSpinBox, QComboBox, QLineEdit, QStackedWidget, QListWidget, QHBoxLayout, QTextEdit
+    QSpinBox, QDoubleSpinBox, QComboBox, QLineEdit, QStackedWidget, QListWidget, QHBoxLayout, QTextEdit, QMessageBox
 )
 from ultralytics import YOLO
-import multiprocessing
 
 
 class YOLOTrainer(QWidget):
@@ -48,7 +47,6 @@ class YOLOTrainer(QWidget):
         page = QWidget()
         layout = QVBoxLayout()
 
-        self.model_count_input = self.create_spinbox("Number of Models:", 1, 10, 1, layout)
         self.model_label = QLabel("Select YOLO Models (.pt): Not selected")
         self.model_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(self.model_label)
@@ -121,7 +119,6 @@ class YOLOTrainer(QWidget):
         page = QWidget()
         layout = QVBoxLayout()
 
-        self.class_count_input = self.create_spinbox("Number of Classes:", 1, 999, 1, layout)
         self.class_list = QListWidget()
         layout.addWidget(self.class_list)
 
@@ -152,6 +149,14 @@ class YOLOTrainer(QWidget):
         self.logs = QTextEdit()
         self.logs.setReadOnly(True)
         layout.addWidget(self.logs)
+
+        self.clear_logs_button = QPushButton("Clear Logs")
+        self.clear_logs_button.clicked.connect(lambda: self.logs.clear())
+        layout.addWidget(self.clear_logs_button)
+
+        self.save_logs_button = QPushButton("Save Logs")
+        self.save_logs_button.clicked.connect(self.save_logs)
+        layout.addWidget(self.save_logs_button)
 
         # Timer for live log updates
         self.log_timer = QTimer()
@@ -196,13 +201,9 @@ class YOLOTrainer(QWidget):
         return input_box
 
     def select_models(self):
-        num_models = self.model_count_input.value()
-        self.model_paths = []
-        for _ in range(num_models):
-            file_path, _ = QFileDialog.getOpenFileName(self, "Select YOLO Model", "", "YOLO Model (*.pt)")
-            if file_path:
-                self.model_paths.append(file_path)
-        if self.model_paths:
+        file_paths, _ = QFileDialog.getOpenFileNames(self, "Select YOLO Models", "", "YOLO Model (*.pt)")
+        if file_paths:
+            self.model_paths = file_paths
             self.model_label.setText(f"Selected Models: {', '.join([os.path.basename(p) for p in self.model_paths])}")
 
     def select_dataset(self):
@@ -234,7 +235,10 @@ class YOLOTrainer(QWidget):
     def add_class(self):
         class_name = self.class_input.text().strip()
         if class_name:
-            class_index = len(self.class_names)
+            if class_name in self.class_names.values():
+                QMessageBox.warning(self, "Duplicate Class", "Class name already exists.")
+                return
+            class_index = max(self.class_names.keys(), default=-1) + 1
             self.class_names[class_index] = class_name
             self.class_list.addItem(f"{class_index}: {class_name}")
             self.class_input.clear()
@@ -246,26 +250,13 @@ class YOLOTrainer(QWidget):
             del self.class_names[class_index]
             self.class_list.takeItem(self.class_list.row(selected_item))
 
-    def train_model_command(self, model_path, yaml_path, device, epochs, imgsz, lr0, batch, log_file):
-        """Generate the command for training a YOLO model."""
-        return f'"{sys.executable}" -c "from ultralytics import YOLO; model = YOLO(\'{model_path}\'); model.train(data=\'{yaml_path}\', epochs={epochs}, imgsz={imgsz}, device=\'{device}\', lr0={lr0}, batch={batch});" > {log_file}'
-
-    @staticmethod
-    def run_training(model_path, yaml_path, device, epochs, imgsz, lr0, batch, log_file):
-        """Run the training command in a subprocess."""
-        command = f'"{sys.executable}" -c "from ultralytics import YOLO; model = YOLO(\'{model_path}\'); model.train(data=\'{yaml_path}\', epochs={epochs}, imgsz={imgsz}, device=\'{device}\', lr0={lr0}, batch={batch});" > {log_file}'
-        try:
-            subprocess.run(command, shell=True, check=True)
-        except subprocess.CalledProcessError as e:
-            print(f"Error during training: {e}")
-
     def start_training(self):
         if not all([self.model_paths, self.dataset_path, self.train_path, self.val_path, self.output_dir]):
-            self.logs.append("Error: Please select all paths before training.")
+            QMessageBox.critical(self, "Error", "Please select all paths before training.")
             return
 
         if not self.class_names:
-            self.logs.append("Error: No classes defined.")
+            QMessageBox.critical(self, "Error", "No classes defined.")
             return
 
         self.save_settings()  # Save settings before starting training
@@ -294,7 +285,7 @@ class YOLOTrainer(QWidget):
             }
             yaml_path = os.path.join(model_output_dir, "config.yaml")
             with open(yaml_path, "w") as f:
-                yaml.dump(config_data, f, default_flow_style=False)
+                yaml.safe_dump(config_data, f, default_flow_style=False)
 
             # Generate a unique log file for each process
             log_file = os.path.join(model_output_dir, "log.txt")
@@ -304,6 +295,7 @@ class YOLOTrainer(QWidget):
 
             # Launch the training process in a new terminal window
             try:
+                self.logs.append(f"Launching training for model {i+1}...")
                 if os.name == "nt":  # Windows
                     subprocess.Popen(
                         f'start cmd.exe /K "{command}"',
@@ -332,13 +324,23 @@ class YOLOTrainer(QWidget):
         if not self.output_dir:
             return
 
+        all_logs = ""
         for i in range(len(self.model_paths)):
             model_output_dir = os.path.join(self.output_dir, f"output_model_{i+1}")
             log_file = os.path.join(model_output_dir, "log.txt")
             if os.path.exists(log_file):
                 with open(log_file, "r") as f:
                     log_content = f.read()
-                    self.logs.append(f"Model {i+1} Logs:\n{log_content}")
+                    all_logs += f"\nModel {i+1} Logs:\n{log_content}\n"
+
+        self.logs.setPlainText(all_logs)  # Replace instead of appending
+
+    def save_logs(self):
+        if self.logs.toPlainText():
+            save_path, _ = QFileDialog.getSaveFileName(self, "Save Logs", "", "Text Files (*.txt)")
+            if save_path:
+                with open(save_path, "w") as f:
+                    f.write(self.logs.toPlainText())
 
     def save_settings(self):
         if not self.output_dir:
@@ -368,42 +370,48 @@ class YOLOTrainer(QWidget):
         self.logs.append(f"Settings saved to {settings_path}")
 
     def load_settings(self):
+        """Load settings in a non-blocking way."""
         if not self.output_dir:
             self.logs.append("Error: Output directory not selected. Cannot load settings.")
             return
 
         settings_path = os.path.join(self.output_dir, "settings.json")
         if os.path.exists(settings_path):
-            with open(settings_path, "r") as f:
-                settings = json.load(f)
-                self.model_paths = settings.get("model_paths", [])  # Load absolute paths of selected models
-                self.dataset_path = settings.get("dataset_path", "")
-                self.train_path = settings.get("train_path", "")
-                self.val_path = settings.get("val_path", "")
-                self.output_dir = settings.get("output_dir", "")
-                self.epochs_input.setValue(settings.get("epochs", 20))
-                self.imgsz_input.setCurrentText(str(settings.get("imgsz", 640)))  # Load as string
-                self.device_select.setCurrentText(settings.get("device", "cuda"))
-                self.lr_input.setValue(settings.get("lr", 0.001))
-                self.batch_input.setValue(settings.get("batch", 8))
-                
-                # Load classes from the list
-                self.class_names = {i: name for i, name in enumerate(settings.get("classes", []))}
-                
-                # Update the class list in the UI
-                self.class_list.clear()
-                for index, class_name in self.class_names.items():
-                    self.class_list.addItem(f"{index}: {class_name}")
-
-                # Update the UI with loaded paths
-                self.dataset_label.setText(f"Selected Dataset: {self.dataset_path}")
-                self.train_label.setText(f"Selected Train: {self.train_path}")
-                self.val_label.setText(f"Selected Validation: {self.val_path}")
-                self.model_label.setText(f"Selected Models: {', '.join([os.path.basename(p) for p in self.model_paths])}")
-            
-            self.logs.append(f"Settings loaded from {settings_path}")
+            # Use QTimer to load settings asynchronously
+            QTimer.singleShot(0, lambda: self._load_settings_async(settings_path))
         else:
             self.logs.append("No settings file found in the output directory.")
+
+    def _load_settings_async(self, settings_path):
+        """Load settings asynchronously."""
+        with open(settings_path, "r") as f:
+            settings = json.load(f)
+            self.model_paths = settings.get("model_paths", [])  # Load absolute paths of selected models
+            self.dataset_path = settings.get("dataset_path", "")
+            self.train_path = settings.get("train_path", "")
+            self.val_path = settings.get("val_path", "")
+            self.output_dir = settings.get("output_dir", "")
+            self.epochs_input.setValue(settings.get("epochs", 20))
+            self.imgsz_input.setCurrentText(str(settings.get("imgsz", 640)))  # Load as string
+            self.device_select.setCurrentText(settings.get("device", "cuda"))
+            self.lr_input.setValue(settings.get("lr", 0.001))
+            self.batch_input.setValue(settings.get("batch", 8))
+            
+            # Load classes from the list
+            self.class_names = {i: name for i, name in enumerate(settings.get("classes", []))}
+            
+            # Update the class list in the UI
+            self.class_list.clear()
+            for index, class_name in self.class_names.items():
+                self.class_list.addItem(f"{index}: {class_name}")
+
+            # Update the UI with loaded paths
+            self.dataset_label.setText(f"Selected Dataset: {self.dataset_path}")
+            self.train_label.setText(f"Selected Train: {self.train_path}")
+            self.val_label.setText(f"Selected Validation: {self.val_path}")
+            self.model_label.setText(f"Selected Models: {', '.join([os.path.basename(p) for p in self.model_paths])}")
+        
+        self.logs.append(f"Settings loaded from {settings_path}")
 
     def save_last_output_dir(self):
         """Save the last used output directory to a file in the user's home directory."""
