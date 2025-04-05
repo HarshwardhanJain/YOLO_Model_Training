@@ -4,13 +4,47 @@ import json
 import yaml
 import torch
 import subprocess
+import shlex
 from PyQt6.QtCore import Qt, QTimer, QThread
 from PyQt6.QtWidgets import (
     QApplication, QWidget, QVBoxLayout, QLabel, QPushButton, QFileDialog,
-    QSpinBox, QDoubleSpinBox, QComboBox, QLineEdit, QStackedWidget, QListWidget, QHBoxLayout, QTextEdit, QMessageBox
+    QSpinBox, QDoubleSpinBox, QComboBox, QLineEdit, QStackedWidget, QListWidget,
+    QHBoxLayout, QTextEdit, QMessageBox
 )
-from ultralytics import YOLO
 
+def training_worker():
+    # Training Worker Mode:
+    # This block only runs if the script is executed with the '--train' flag.
+    if len(sys.argv) < 3:
+        print("Usage: <executable> --train <config_json>")
+        sys.exit(1)
+    config_file = sys.argv[2]
+    try:
+        with open(config_file, "r") as f:
+            config = json.load(f)
+        model_path = config.get("model_path")
+        yaml_path = config.get("yaml_path")
+        epochs = config.get("epochs")
+        imgsz = config.get("imgsz")
+        device = config.get("device")
+        lr0 = config.get("lr0")
+        batch = config.get("batch")
+        workers = config.get("workers")
+        patience = config.get("patience")
+        # Print a starting message (this output goes to the CMD)
+        print(f"Starting training for model: {model_path}")
+        # Import ultralytics only when needed for training
+        from ultralytics import YOLO
+        model = YOLO(model_path)
+        model.train(data=yaml_path, epochs=epochs, imgsz=imgsz, device=device,
+                    lr0=lr0, batch=batch, workers=workers, patience=patience)
+        print("Training finished successfully.")
+    except Exception as e:
+        print(f"Error during training: {e}")
+        sys.exit(1)
+    sys.exit(0)
+
+# --------------------- GUI Application ---------------------
 class LogUpdater(QThread):
     def __init__(self, output_dir, model_paths, parent=None):
         super().__init__(parent)
@@ -28,7 +62,6 @@ class LogUpdater(QThread):
         return all_logs
 
 class YOLOTrainer(QWidget):
-
     def __init__(self):
         super().__init__()
 
@@ -46,7 +79,6 @@ class YOLOTrainer(QWidget):
         self.val_path = None
         self.class_names = {}
         self.logs = None
-        self.settings_file = "settings.json"
         self.output_dir = None  # Directory to store all outputs
 
         self.init_page_one()
@@ -76,8 +108,8 @@ class YOLOTrainer(QWidget):
         self.device_select = self.create_combobox("Select Device:", ["cuda", "cpu"], 0, layout)
         self.lr_input = self.create_doublespinbox("Learning Rate:", 0.000001, 1.0, 0.001, layout)
         self.batch_input = self.create_spinbox("Batch Size:", 1, 999, 8, layout)
-        self.workers_input = self.create_spinbox("Workers:", 1, 999, 1, layout)  # Added workers
-        self.patience_input = self.create_spinbox("Patience:", 1, 999, 10, layout)  # Added patience
+        self.workers_input = self.create_spinbox("Workers:", 1, 999, 1, layout)
+        self.patience_input = self.create_spinbox("Patience:", 1, 999, 10, layout)
 
         self.output_label = QLabel("Select Output Directory: Not selected")
         self.output_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -279,14 +311,13 @@ class YOLOTrainer(QWidget):
         return True
 
     def start_training(self):
+        # Validate that all paths and classes are selected
         if not all([self.model_paths, self.dataset_path, self.train_path, self.val_path, self.output_dir]):
             QMessageBox.critical(self, "Error", "Please select all paths before training.")
             return
-
         if not self.class_names:
             QMessageBox.critical(self, "Error", "No classes defined.")
             return
-
         if not self.validate_paths():
             QMessageBox.critical(self, "Error", "One or more paths are invalid.")
             return
@@ -294,18 +325,29 @@ class YOLOTrainer(QWidget):
         self.save_settings()  # Save settings before starting training
         self.logs.append("Starting Training...")
 
-        device = self.device_select.currentText()
-        if device == "cuda" and not torch.cuda.is_available():
-            device = "cpu"
+        # Determine device settings
+        selected_device = self.device_select.currentText()
+        if selected_device == "cuda" and torch.cuda.is_available():
+            num_gpus = torch.cuda.device_count()
+        else:
+            num_gpus = 0  # CPU mode
 
+        # Global training parameters
         epochs = self.epochs_input.value()
         imgsz = int(self.imgsz_input.currentText())
         lr0 = self.lr_input.value()
-        batch = self.batch_input.value()
-        workers = self.workers_input.value()  # Added workers
-        patience = self.patience_input.value()  # Added patience
+        total_batch = self.batch_input.value()
+        total_workers = self.workers_input.value()
+        patience = self.patience_input.value()
 
-        # Create unique output directories and log files for each model
+        # Always use the current Python interpreter (sys.executable) to avoid file association issues
+        exe_path = sys.executable
+        # Also get the absolute path to the current script file
+        script_path = os.path.abspath(__file__)
+
+        import math  # For resource division calculations
+
+        # Launch training for each model
         for i, model_path in enumerate(self.model_paths):
             model_output_dir = os.path.join(self.output_dir, f"output_model_{i+1}")
             os.makedirs(model_output_dir, exist_ok=True)
@@ -321,71 +363,89 @@ class YOLOTrainer(QWidget):
             with open(yaml_path, "w") as f:
                 yaml.safe_dump(config_data, f, default_flow_style=False)
 
-            # Generate a unique log file for each process
-            log_file = os.path.join(model_output_dir, "log.txt")
+            # Assign device and adjust resources for CUDA (if available)
+            if selected_device == "cuda" and num_gpus > 0:
+                assigned_device = f"cuda:{i % num_gpus}"
+                # Calculate approximate jobs per GPU for resource division
+                jobs_per_gpu = math.ceil(len(self.model_paths) / num_gpus)
+                effective_batch = max(1, total_batch // jobs_per_gpu)
+                effective_workers = max(1, total_workers // jobs_per_gpu)
+            else:
+                assigned_device = "cpu"
+                effective_batch = total_batch
+                effective_workers = total_workers
 
-            # Create the command to run in a new terminal
-            command = f'"{sys.executable}" -c "from ultralytics import YOLO; model = YOLO(\'{model_path}\'); model.train(data=\'{yaml_path}\', epochs={epochs}, imgsz={imgsz}, device=\'{device}\', lr0={lr0}, batch={batch}, workers={workers}, patience={patience});" > "{log_file}"'
+            # Prepare training configuration for worker mode
+            train_config = {
+                "model_path": model_path,
+                "yaml_path": yaml_path,
+                "epochs": epochs,
+                "imgsz": imgsz,
+                "device": assigned_device,
+                "lr0": lr0,
+                "batch": effective_batch,
+                "workers": effective_workers,
+                "patience": patience
+            }
+            json_config_path = os.path.join(model_output_dir, "train_config.json")
+            with open(json_config_path, "w") as f:
+                json.dump(train_config, f)
 
-            # Launch the training process in a new terminal window
-            try:
-                if os.name == "nt":  # Windows
-                    subprocess.Popen(
-                        f'start cmd.exe /K "{command}"',
-                        shell=True,
-                    )
-                else:  # Linux or macOS
-                    preferred_terminal = "gnome-terminal"  # Default to gnome-terminal
-                    fallback_terminal = "xterm"
-                    
-                    # Try launching with the preferred terminal
+            # Build the command to launch the training worker mode.
+            # We use sys.executable and the current script path to force the Python interpreter.
+            # This avoids any file association that might redirect to VS Code.
+            command = f'"{exe_path}" "{script_path}" --train "{json_config_path}"'
+            if os.name == "nt":
+                # For Windows, open one CMD window per model.
+                subprocess.Popen(f'start "" cmd.exe /K "{command}"', shell=True)
+            else:
+                # For Linux/macOS, use a terminal emulator (with fallback)
+                import shlex
+                exe_path_quoted = shlex.quote(exe_path)
+                script_path_quoted = shlex.quote(script_path)
+                json_config_quoted = shlex.quote(json_config_path)
+                command = f'{exe_path_quoted} {script_path_quoted} --train {json_config_quoted}'
+                preferred_terminal = "gnome-terminal"
+                fallback_terminal = "xterm"
+                try:
+                    subprocess.Popen(f'{preferred_terminal} -- bash -c \'{command}; exec bash\'', shell=True)
+                except FileNotFoundError:
                     try:
-                        subprocess.Popen(
-                            f'{preferred_terminal} -- bash -c "{command}; exec bash"',
-                            shell=True,
-                        )
+                        subprocess.Popen(f'{fallback_terminal} -e "{command}"', shell=True)
                     except FileNotFoundError:
-                        # Fallback to another terminal
-                        try:
-                            subprocess.Popen(
-                                f'{fallback_terminal} -e "{command}"',
-                                shell=True,
-                            )
-                        except FileNotFoundError:
-                            self.logs.append(f"Error: Unable to launch terminal. Tried {preferred_terminal} and {fallback_terminal}.")
-            except Exception as e:
-                self.logs.append(f"Error starting training: {e}")
-                QMessageBox.critical(self, "Error", f"Training could not be started: {str(e)}")
+                        self.logs.append(f"Error: Unable to launch terminal. Tried {preferred_terminal} and {fallback_terminal}.")
 
         self.logs.append("All training processes started in separate terminals!")
 
     def update_logs(self):
-        """Update the logs in real-time by reading from the log files incrementally."""
+        """Update the logs to show only the latest entries from each model's log file."""
         if not self.output_dir:
             return
 
-        # Save the current scroll position
-        scrollbar = self.logs.verticalScrollBar()
-        scroll_position = scrollbar.value()
-
-        all_logs = ""
-        max_lines_per_update = 100  # Limit the number of lines read at once
+        max_lines = 100
+        combined_logs = []
+        
+        # Process each model's log file
         for i in range(len(self.model_paths)):
             model_output_dir = os.path.join(self.output_dir, f"output_model_{i+1}")
             log_file = os.path.join(model_output_dir, "log.txt")
+            # Add a clear header for each model's logs
+            combined_logs.append(f"===== Model {i+1} Logs =====\n")
             if os.path.exists(log_file):
                 with open(log_file, "r") as f:
-                    log_content = f.readlines()[-max_lines_per_update:]  # Fetch only the last few lines
-                    all_logs += f"\nModel {i+1} Logs:\n{''.join(log_content)}\n"
+                    lines = f.readlines()
+                    # Use only the last max_lines lines
+                    last_lines = lines[-max_lines:] if len(lines) > max_lines else lines
+                    combined_logs.extend(last_lines)
+            else:
+                combined_logs.append("Log file not found.\n")
+            combined_logs.append("\n")  # Blank line for separation
 
-        # Update the logs in the UI
-        displayed_lines = self.logs.toPlainText().splitlines()
-        max_displayed_lines = 500  # Maximum number of lines to display in the UI
-        updated_logs = "\n".join(displayed_lines[-max_displayed_lines:] + all_logs.splitlines())
-        self.logs.setPlainText(updated_logs)
-
-        # Restore the scroll position
-        scrollbar.setValue(scroll_position)
+        # Update the text edit with the new log content
+        self.logs.setPlainText("".join(combined_logs))
+        # Scroll to the bottom to show the most recent logs
+        scrollbar = self.logs.verticalScrollBar()
+        scrollbar.setValue(scrollbar.maximum())
 
     def closeEvent(self, event):
         """Override the close event to clear the logs before closing the GUI."""
@@ -457,10 +517,10 @@ class YOLOTrainer(QWidget):
             self.batch_input.setValue(settings.get("batch", 8))
             self.workers_input.setValue(settings.get("workers", 1))  # Added workers
             self.patience_input.setValue(settings.get("patience", 10))  # Added patience
-            
+
             # Load classes from the list
             self.class_names = {i: name for i, name in enumerate(settings.get("classes", []))}
-            
+
             # Update the class list in the UI
             self.class_list.clear()
             for index, class_name in self.class_names.items():
@@ -471,7 +531,7 @@ class YOLOTrainer(QWidget):
             self.train_label.setText(f"Selected Train: {self.train_path}")
             self.val_label.setText(f"Selected Validation: {self.val_path}")
             self.model_label.setText(f"Selected Models: {', '.join([os.path.basename(p) for p in self.model_paths])}")
-        
+
         self.logs.append(f"Settings loaded from {settings_path}")
 
     def save_last_output_dir(self):
@@ -499,9 +559,14 @@ class YOLOTrainer(QWidget):
                     self.logs.append("Last used output directory no longer exists.")
         return False
 
-
-if __name__ == "__main__":
-    app = QApplication(sys.argv)
-    window = YOLOTrainer()
-    window.show()
-    sys.exit(app.exec())
+if __name__ == '__main__':
+    from multiprocessing import freeze_support
+    freeze_support()
+    # Decide whether to run training worker mode or the GUI
+    if len(sys.argv) > 1 and sys.argv[1] == "--train":
+        training_worker()
+    else:
+        app = QApplication(sys.argv)
+        window = YOLOTrainer()
+        window.show()
+        sys.exit(app.exec())
