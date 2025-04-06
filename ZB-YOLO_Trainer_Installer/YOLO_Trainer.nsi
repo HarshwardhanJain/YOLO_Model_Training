@@ -3,8 +3,11 @@
 Outfile "YOLO_Trainer_Installer.exe"
 
 InstallDir "$PROGRAMFILES\YOLOTrainer"
+
 RequestExecutionLevel admin
+
 ShowInstDetails show
+
 InstallDirRegKey HKLM "Software\YOLOTrainer" "InstallPath"
 
 Page directory
@@ -28,19 +31,43 @@ Section "Install YOLO Trainer"
     ; Kill any running instances
     nsExec::ExecToStack 'taskkill /F /IM GUI_Code.exe /T'
 
-    ; ==== Check if Python 3.11.4 is Installed ====
+    ; === STEP 1: Try Registry (HKLM first, then HKCU)
     ReadRegStr $PythonInstalledPath HKLM "SOFTWARE\Python\PythonCore\3.11\InstallPath" ""
-    StrCmp $PythonInstalledPath "" 0 CheckPythonVersion
+    StrCmp $PythonInstalledPath "" 0 +2
     ReadRegStr $PythonInstalledPath HKCU "SOFTWARE\Python\PythonCore\3.11\InstallPath" ""
 
-CheckPythonVersion:
-    StrCmp $PythonInstalledPath "" InstallPython
-    nsExec::ExecToStack '"$PythonInstalledPath\python.exe" -c "import sys; print(sys.version.split()[0])"'
-    Pop $0 ; return code
-    Pop $PythonVersionOutput
-    StrCmp $PythonVersionOutput "3.11.4" PythonFound InstallPython
+    ; === STEP 2: If found in registry, verify it's correct
+    StrCmp $PythonInstalledPath "" CheckWherePython  ; If still empty, fallback to where
+    IfFileExists "$PythonInstalledPath\python.exe" 0 CheckWherePython
 
-InstallPython:
+    DetailPrint "Found Python in registry: $PythonInstalledPath"
+    nsExec::ExecToStack '"$PythonInstalledPath\python.exe" -c "import sys; print(sys.version.split()[0])"'
+    Pop $0
+    Pop $PythonVersionOutput
+    DetailPrint "Detected Python version: $PythonVersionOutput"
+    ; Trim version output to first 6 characters to avoid trailing whitespace/newline issues
+    StrCpy $R0 $PythonVersionOutput 6
+    DetailPrint "Trimmed Python version: $R0"
+    StrCmp $R0 "3.11.4" PythonFound CheckWherePython
+
+    CheckWherePython:
+    ; === STEP 3: Fallback to "where python"
+    nsExec::ExecToStack 'cmd /C where python'
+    Pop $0
+    Pop $PythonInstalledPath
+    IfFileExists "$PythonInstalledPath" 0 InstallPython
+
+    DetailPrint "Found Python using 'where': $PythonInstalledPath"
+    nsExec::ExecToStack '"$PythonInstalledPath" -c "import sys; print(sys.version.split()[0])"'
+    Pop $0
+    Pop $PythonVersionOutput
+    DetailPrint "Detected Python version from where: $PythonVersionOutput"
+    StrCpy $R0 $PythonVersionOutput 6
+    DetailPrint "Trimmed Python version: $R0"
+    StrCmp $R0 "3.11.4" PythonFound InstallPython
+
+    ; === STEP 4: Python Not Found or Wrong Version
+    InstallPython:
     MessageBox MB_OK "Python 3.11.4 not found. Installing bundled setup..."
     File "python-3.11.4-amd64.exe"
     ExecWait '"$INSTDIR\python-3.11.4-amd64.exe" /quiet InstallAllUsers=1 PrependPath=1'
@@ -48,33 +75,33 @@ InstallPython:
     StrCpy $PythonInstalledByInstaller 1
     Goto PythonCheckComplete
 
-PythonFound:
-    MessageBox MB_OK "Python 3.11.4 is already installed."
+    PythonFound:
+    MessageBox MB_OK "Python 3.11.4 is already installed and valid."
 
-PythonCheckComplete:
+    PythonCheckComplete:
 
     ; ==== Check if VS Code is Installed ====
     nsExec::ExecToStack 'cmd /C code --version'
     Pop $0
     StrCmp $0 "0" VSCodeFound InstallVSCode
 
-InstallVSCode:
+    InstallVSCode:
     MessageBox MB_OK "VS Code not found. Downloading and installing..."
     ExecWait 'powershell -Command "& {Invoke-WebRequest -Uri https://code.visualstudio.com/sha/download?build=stable&os=win32-x64-user -OutFile $INSTDIR\VSCodeSetup.exe}"'
     ExecWait 'powershell -Command "& {Start-Process -FilePath $INSTDIR\VSCodeSetup.exe -ArgumentList \"/silent /verysilent /norestart\" -Wait}"'
     Delete "$INSTDIR\VSCodeSetup.exe"
     Goto VSCodeCheckComplete
 
-VSCodeFound:
+    VSCodeFound:
     MessageBox MB_OK "VS Code is already installed."
 
-VSCodeCheckComplete:
+    VSCodeCheckComplete:
 
     ; ==== Check if CUDA 11.8 is Installed ====
     ReadEnvStr $CUDAInstalled "CUDA_PATH_V11_8"
     StrCmp $CUDAInstalled "" InstallCuda CudaFound
 
-InstallCuda:
+    InstallCuda:
     MessageBox MB_OK "CUDA 11.8 not found. Downloading and installing..."
     ExecWait 'powershell -Command "& {Invoke-WebRequest -Uri https://developer.download.nvidia.com/compute/cuda/11.8.0/network_installers/cuda_11.8.0_win10_network.exe -OutFile $INSTDIR\cuda_installer.exe}"'
     ExecWait 'powershell -Command "& {Start-Process -FilePath $INSTDIR\cuda_installer.exe -ArgumentList \"-s\" -Wait}"'
@@ -82,10 +109,10 @@ InstallCuda:
     StrCpy $CUDAInstalledByInstaller 1
     Goto CudaCheckComplete
 
-CudaFound:
+    CudaFound:
     MessageBox MB_OK "CUDA 11.8 is already installed."
 
-CudaCheckComplete:
+    CudaCheckComplete:
 
     ; ==== Create Virtual Environment ====
     MessageBox MB_OK "Creating virtual environment..."
@@ -142,19 +169,19 @@ Section "Uninstall"
     MessageBox MB_OKCANCEL "Do you want to uninstall Python 3.11.4?" IDOK UninstallPython
     Goto SkipPythonUninstall
 
-UninstallPython:
+    UninstallPython:
     MessageBox MB_ICONEXCLAMATION "Python was installed globally. Manual uninstall is safer."
 
-SkipPythonUninstall:
+    SkipPythonUninstall:
 
     StrCmp $CUDAInstalledByInstaller 1 0 SkipCudaUninstall
     MessageBox MB_OKCANCEL "Do you want to uninstall CUDA 11.8?" IDOK UninstallCuda
     Goto SkipCudaUninstall
 
-UninstallCuda:
+    UninstallCuda:
     MessageBox MB_ICONEXCLAMATION "Please uninstall CUDA 11.8 manually using the NVIDIA control panel or Programs & Features."
 
-SkipCudaUninstall:
+    SkipCudaUninstall:
 
     DeleteRegKey HKLM "Software\YOLOTrainer"
     DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\YOLOTrainer"
