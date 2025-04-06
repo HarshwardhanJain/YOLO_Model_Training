@@ -1,70 +1,73 @@
-import sys
 import os
+import sys
 import json
 import yaml
 import torch
 import subprocess
 import shlex
-from PyQt6.QtCore import Qt, QTimer, QThread
+import logging
+from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtWidgets import (
     QApplication, QWidget, QVBoxLayout, QLabel, QPushButton, QFileDialog,
     QSpinBox, QDoubleSpinBox, QComboBox, QLineEdit, QStackedWidget, QListWidget,
     QHBoxLayout, QTextEdit, QMessageBox
 )
 
+# -------- LOGGING SETUP --------
+base_path = os.path.dirname(sys.executable if getattr(sys, 'frozen', False) else __file__)
+log_dir = os.path.join(base_path, "logs")
+os.makedirs(log_dir, exist_ok=True)
+log_file = os.path.join(log_dir, "app_log.txt")
+
+logging.basicConfig(
+    level=logging.DEBUG,
+    format="%(asctime)s - %(levelname)s - %(message)s",
+    handlers=[
+        logging.FileHandler(log_file, mode='w', encoding='utf-8'),
+        logging.StreamHandler(sys.stdout)
+    ]
+)
+
+logging.info("Application started.")
+# --------------------------------
+
 def training_worker():
-    # Training Worker Mode:
-    # This block only runs if the script is executed with the '--train' flag.
+    # Restore stdout/stderr so Ultralytics prints show in CMD too
+    sys.stdout = sys.__stdout__
+    sys.stderr = sys.__stderr__
+    
     if len(sys.argv) < 3:
-        print("Usage: <executable> --train <config_json>")
+        logging.error("Usage: <executable> --train <config_json>")
         sys.exit(1)
     config_file = sys.argv[2]
     try:
         with open(config_file, "r") as f:
             config = json.load(f)
-        model_path = config.get("model_path")
-        yaml_path = config.get("yaml_path")
-        epochs = config.get("epochs")
-        imgsz = config.get("imgsz")
-        device = config.get("device")
-        lr0 = config.get("lr0")
-        batch = config.get("batch")
-        workers = config.get("workers")
-        patience = config.get("patience")
-        # Print a starting message (this output goes to the CMD)
-        print(f"Starting training for model: {model_path}")
-        # Import ultralytics only when needed for training
+
+        logging.info("Training config loaded successfully.")
+        logging.info(json.dumps(config, indent=2))
+
         from ultralytics import YOLO
-        model = YOLO(model_path)
-        model.train(data=yaml_path, epochs=epochs, imgsz=imgsz, device=device,
-                    lr0=lr0, batch=batch, workers=workers, patience=patience)
-        print("Training finished successfully.")
+        model = YOLO(config.get("model_path"))
+        model.train(
+            data=config.get("yaml_path"),
+            epochs=config.get("epochs"),
+            imgsz=config.get("imgsz"),
+            device=config.get("device"),
+            lr0=config.get("lr0"),
+            batch=config.get("batch"),
+            workers=config.get("workers"),
+            patience=config.get("patience")
+        )
+        logging.info("Training finished successfully.")
     except Exception as e:
-        print(f"Error during training: {e}")
+        logging.error(f"Error during training: {e}")
         sys.exit(1)
     sys.exit(0)
-
-# --------------------- GUI Application ---------------------
-class LogUpdater(QThread):
-    def __init__(self, output_dir, model_paths, parent=None):
-        super().__init__(parent)
-        self.output_dir = output_dir
-        self.model_paths = model_paths
-
-    def run(self):
-        all_logs = ""
-        for i, model_path in enumerate(self.model_paths):
-            model_output_dir = os.path.join(self.output_dir, f"output_model_{i+1}")
-            log_file = os.path.join(model_output_dir, "log.txt")
-            if os.path.exists(log_file):
-                with open(log_file, "r") as f:
-                    all_logs += f"\nModel {i+1} Logs:\n{f.read()}\n"
-        return all_logs
 
 class YOLOTrainer(QWidget):
     def __init__(self):
         super().__init__()
-
         self.setWindowTitle("YOLO Training UI")
         self.setGeometry(100, 100, 600, 600)
 
@@ -73,19 +76,18 @@ class YOLOTrainer(QWidget):
         self.layout.addWidget(self.stack)
         self.setLayout(self.layout)
 
-        self.model_paths = []  # List for storing multiple models
+        self.model_paths = []
         self.dataset_path = None
         self.train_path = None
         self.val_path = None
         self.class_names = {}
         self.logs = None
-        self.output_dir = None  # Directory to store all outputs
+        self.output_dir = None
 
         self.init_page_one()
         self.init_page_two()
         self.init_page_three()
 
-        # Load the last used output directory and settings
         if self.load_last_output_dir():
             self.load_settings()
         self.stack.setCurrentIndex(0)
@@ -102,7 +104,6 @@ class YOLOTrainer(QWidget):
         self.model_button.clicked.connect(self.select_models)
         layout.addWidget(self.model_button)
 
-        # Add parameters in the specified order
         self.epochs_input = self.create_spinbox("Epochs:", 1, 999, 20, layout)
         self.imgsz_input = self.create_combobox("Image Size:", ["320", "416", "512", "640", "1280"], 3, layout)
         self.device_select = self.create_combobox("Select Device:", ["cuda", "cpu"], 0, layout)
@@ -208,10 +209,9 @@ class YOLOTrainer(QWidget):
         self.save_logs_button.clicked.connect(self.save_logs)
         layout.addWidget(self.save_logs_button)
 
-        # Timer for live log updates
         self.log_timer = QTimer()
         self.log_timer.timeout.connect(self.update_logs)
-        self.log_timer.start(1000)  # Update every second
+        self.log_timer.start(1000)
 
         page.setLayout(layout)
         self.stack.addWidget(page)
@@ -279,15 +279,12 @@ class YOLOTrainer(QWidget):
         if folder_path:
             self.output_dir = folder_path
             self.output_label.setText(f"Selected Output Directory: {folder_path}")
-            self.save_last_output_dir()  # Save the last used output directory
-            self.load_settings()  # Load settings from the selected output directory
+            self.save_last_output_dir()
+            self.load_settings()
 
     def add_class(self):
         class_name = self.class_input.text().strip()
-        if class_name:
-            if class_name in self.class_names.values():
-                QMessageBox.warning(self, "Duplicate Class", "Class name already exists.")
-                return
+        if class_name and class_name not in self.class_names.values():
             class_index = max(self.class_names.keys(), default=-1) + 1
             self.class_names[class_index] = class_name
             self.class_list.addItem(f"{class_index}: {class_name}")
@@ -298,20 +295,15 @@ class YOLOTrainer(QWidget):
         if selected_item:
             class_index = int(selected_item.text().split(":")[0])
             del self.class_names[class_index]
-            self.class_names = {i: name for i, name in enumerate(self.class_names.values())}  # Re-indexing
+            self.class_names = {i: name for i, name in enumerate(self.class_names.values())}
             self.class_list.clear()
             for index, class_name in self.class_names.items():
                 self.class_list.addItem(f"{index}: {class_name}")
 
     def validate_paths(self):
-        paths = [self.dataset_path, self.train_path, self.val_path, self.output_dir]
-        for path in paths:
-            if not os.path.exists(path):
-                return False
-        return True
+        return all(os.path.exists(p) for p in [self.dataset_path, self.train_path, self.val_path, self.output_dir])
 
     def start_training(self):
-        # Validate that all paths and classes are selected
         if not all([self.model_paths, self.dataset_path, self.train_path, self.val_path, self.output_dir]):
             QMessageBox.critical(self, "Error", "Please select all paths before training.")
             return
@@ -322,134 +314,77 @@ class YOLOTrainer(QWidget):
             QMessageBox.critical(self, "Error", "One or more paths are invalid.")
             return
 
-        self.save_settings()  # Save settings before starting training
+        self.save_settings()
         self.logs.append("Starting Training...")
 
-        # Determine device settings
         selected_device = self.device_select.currentText()
-        if selected_device == "cuda" and torch.cuda.is_available():
-            num_gpus = torch.cuda.device_count()
-        else:
-            num_gpus = 0  # CPU mode
+        num_gpus = torch.cuda.device_count() if selected_device == "cuda" and torch.cuda.is_available() else 0
 
-        # Global training parameters
-        epochs = self.epochs_input.value()
-        imgsz = int(self.imgsz_input.currentText())
-        lr0 = self.lr_input.value()
-        total_batch = self.batch_input.value()
-        total_workers = self.workers_input.value()
-        patience = self.patience_input.value()
-
-        # Always use the current Python interpreter (sys.executable) to avoid file association issues
+        import math
         exe_path = sys.executable
-        # Also get the absolute path to the current script file
-        script_path = os.path.abspath(__file__)
+        script_path = sys.executable if getattr(sys, 'frozen', False) else os.path.abspath(__file__)
 
-        import math  # For resource division calculations
-
-        # Launch training for each model
         for i, model_path in enumerate(self.model_paths):
             model_output_dir = os.path.join(self.output_dir, f"output_model_{i+1}")
             os.makedirs(model_output_dir, exist_ok=True)
 
-            # Generate a unique YAML config for each model
-            config_data = {
-                "path": self.dataset_path,
-                "train": self.train_path,
-                "val": self.val_path,
-                "names": self.class_names,
-            }
             yaml_path = os.path.join(model_output_dir, "config.yaml")
             with open(yaml_path, "w") as f:
-                yaml.safe_dump(config_data, f, default_flow_style=False)
+                yaml.safe_dump({
+                    "path": self.dataset_path,
+                    "train": self.train_path,
+                    "val": self.val_path,
+                    "names": self.class_names,
+                }, f)
 
-            # Assign device and adjust resources for CUDA (if available)
-            if selected_device == "cuda" and num_gpus > 0:
-                assigned_device = f"cuda:{i % num_gpus}"
-                # Calculate approximate jobs per GPU for resource division
-                jobs_per_gpu = math.ceil(len(self.model_paths) / num_gpus)
-                effective_batch = max(1, total_batch // jobs_per_gpu)
-                effective_workers = max(1, total_workers // jobs_per_gpu)
-            else:
-                assigned_device = "cpu"
-                effective_batch = total_batch
-                effective_workers = total_workers
+            assigned_device = f"cuda:{i % num_gpus}" if num_gpus > 0 else "cpu"
+            jobs_per_gpu = math.ceil(len(self.model_paths) / num_gpus) if num_gpus > 0 else 1
+            effective_batch = max(1, self.batch_input.value() // jobs_per_gpu)
+            effective_workers = max(1, self.workers_input.value() // jobs_per_gpu)
 
-            # Prepare training configuration for worker mode
-            train_config = {
+            config = {
                 "model_path": model_path,
                 "yaml_path": yaml_path,
-                "epochs": epochs,
-                "imgsz": imgsz,
+                "epochs": self.epochs_input.value(),
+                "imgsz": int(self.imgsz_input.currentText()),
                 "device": assigned_device,
-                "lr0": lr0,
+                "lr0": self.lr_input.value(),
                 "batch": effective_batch,
                 "workers": effective_workers,
-                "patience": patience
+                "patience": self.patience_input.value()
             }
-            json_config_path = os.path.join(model_output_dir, "train_config.json")
-            with open(json_config_path, "w") as f:
-                json.dump(train_config, f)
 
-            # Build the command to launch the training worker mode.
-            # We use sys.executable and the current script path to force the Python interpreter.
-            # This avoids any file association that might redirect to VS Code.
-            command = f'"{exe_path}" "{script_path}" --train "{json_config_path}"'
-            if os.name == "nt":
-                # For Windows, open one CMD window per model using /C to run the command and close
-                subprocess.Popen(f'start "" cmd.exe /C "{command}"', shell=True)
-            else:
-                # For Linux/macOS, use a terminal emulator (with fallback)
-                exe_path_quoted = shlex.quote(exe_path)
-                script_path_quoted = shlex.quote(script_path)
-                json_config_quoted = shlex.quote(json_config_path)
-                command = f'{exe_path_quoted} {script_path_quoted} --train {json_config_quoted}'
-                preferred_terminal = "gnome-terminal"
-                fallback_terminal = "xterm"
-                try:
-                    subprocess.Popen(f'{preferred_terminal} -- bash -c \'{command}; exec bash\'', shell=True)
-                except FileNotFoundError:
-                    try:
-                        subprocess.Popen(f'{fallback_terminal} -e "{command}"', shell=True)
-                    except FileNotFoundError:
-                        self.logs.append(f"Error: Unable to launch terminal. Tried {preferred_terminal} and {fallback_terminal}.")
+            config_path = os.path.join(model_output_dir, "train_config.json")
+            with open(config_path, "w") as f:
+                json.dump(config, f)
 
-        self.logs.append("All training processes started in separate terminals!")
+            command = f'"{exe_path}" "{script_path}" --train "{config_path}"'
+            command = f'echo Launching training... & {command} & echo Training ended. & pause'
+            subprocess.Popen(f'start "" cmd.exe /K "{command}"', shell=True)
+
+        self.logs.append("All training processes started in separate CMD windows!")
 
     def update_logs(self):
-        """Update the logs to show only the latest entries from each model's log file."""
         if not self.output_dir:
             return
-
         max_lines = 100
         combined_logs = []
-        
-        # Process each model's log file
         for i in range(len(self.model_paths)):
-            model_output_dir = os.path.join(self.output_dir, f"output_model_{i+1}")
-            log_file = os.path.join(model_output_dir, "log.txt")
-            # Add a clear header for each model's logs
+            log_file = os.path.join(self.output_dir, f"output_model_{i+1}", "log.txt")
             combined_logs.append(f"===== Model {i+1} Logs =====\n")
             if os.path.exists(log_file):
                 with open(log_file, "r") as f:
-                    lines = f.readlines()
-                    # Use only the last max_lines lines
-                    last_lines = lines[-max_lines:] if len(lines) > max_lines else lines
-                    combined_logs.extend(last_lines)
+                    lines = f.readlines()[-max_lines:]
+                    combined_logs.extend(lines)
             else:
                 combined_logs.append("Log file not found.\n")
-            combined_logs.append("\n")  # Blank line for separation
-
-        # Update the text edit with the new log content
+            combined_logs.append("\n")
         self.logs.setPlainText("".join(combined_logs))
-        # Scroll to the bottom to show the most recent logs
-        scrollbar = self.logs.verticalScrollBar()
-        scrollbar.setValue(scrollbar.maximum())
+        self.logs.verticalScrollBar().setValue(self.logs.verticalScrollBar().maximum())
 
     def closeEvent(self, event):
-        """Override the close event to clear the logs before closing the GUI."""
-        self.logs.clear()  # Clear the logs
-        event.accept()  # Accept the close event
+        self.logs.clear()
+        event.accept()
 
     def save_logs(self):
         if self.logs.toPlainText():
@@ -458,18 +393,34 @@ class YOLOTrainer(QWidget):
                 with open(save_path, "w") as f:
                     f.write(self.logs.toPlainText())
 
+    def save_last_output_dir(self):
+        if self.output_dir:
+            home_dir = os.path.expanduser("~")
+            path = os.path.join(home_dir, "last_output_dir.txt")
+            with open(path, "w") as f:
+                f.write(self.output_dir)
+
+    def load_last_output_dir(self):
+        home_dir = os.path.expanduser("~")
+        path = os.path.join(home_dir, "last_output_dir.txt")
+        if os.path.exists(path):
+            with open(path, "r") as f:
+                self.output_dir = f.read().strip()
+                if os.path.exists(self.output_dir):
+                    self.output_label.setText(f"Selected Output Directory: {self.output_dir}")
+                    return True
+        return False
+
     def save_settings(self):
         if not self.output_dir:
             self.logs.append("Error: Output directory not selected. Cannot save settings.")
             return
 
-        # Ensure the output directory exists
         os.makedirs(self.output_dir, exist_ok=True)
-
-        # Save all settings in the output directory
         settings_path = os.path.join(self.output_dir, "settings.json")
+
         settings = {
-            "model_paths": self.model_paths,  # Save absolute paths of selected models
+            "model_paths": self.model_paths,
             "dataset_path": self.dataset_path,
             "train_path": self.train_path,
             "val_path": self.val_path,
@@ -481,87 +432,46 @@ class YOLOTrainer(QWidget):
             "batch": self.batch_input.value(),
             "workers": self.workers_input.value(),
             "patience": self.patience_input.value(),
-            "classes": list(self.class_names.values()),  # Save as a list
+            "classes": list(self.class_names.values()),
         }
+
         with open(settings_path, "w") as f:
             json.dump(settings, f)
+
         self.logs.append(f"Settings saved to {settings_path}")
 
     def load_settings(self):
-        """Load settings in a non-blocking way."""
         if not self.output_dir:
-            self.logs.append("Error: Output directory not selected. Cannot load settings.")
             return
-
-        settings_path = os.path.join(self.output_dir, "settings.json")
-        if os.path.exists(settings_path):
-            # Use QTimer to load settings asynchronously
-            QTimer.singleShot(0, lambda: self._load_settings_async(settings_path))
-        else:
-            self.logs.append("No settings file found in the output directory.")
-
-    def _load_settings_async(self, settings_path):
-        """Load settings asynchronously."""
-        with open(settings_path, "r") as f:
-            settings = json.load(f)
-            self.model_paths = settings.get("model_paths", [])  # Load absolute paths of selected models
-            self.dataset_path = settings.get("dataset_path", "")
-            self.train_path = settings.get("train_path", "")
-            self.val_path = settings.get("val_path", "")
-            self.output_dir = settings.get("output_dir", "")
-            self.epochs_input.setValue(settings.get("epochs", 20))
-            self.imgsz_input.setCurrentText(str(settings.get("imgsz", 640)))  # Load as string
-            self.device_select.setCurrentText(settings.get("device", "cuda"))
-            self.lr_input.setValue(settings.get("lr", 0.001))
-            self.batch_input.setValue(settings.get("batch", 8))
-            self.workers_input.setValue(settings.get("workers", 1))  # Added workers
-            self.patience_input.setValue(settings.get("patience", 10))  # Added patience
-
-            # Load classes from the list
-            self.class_names = {i: name for i, name in enumerate(settings.get("classes", []))}
-
-            # Update the class list in the UI
+        path = os.path.join(self.output_dir, "settings.json")
+        if os.path.exists(path):
+            with open(path, "r") as f:
+                s = json.load(f)
+            self.model_paths = s.get("model_paths", [])
+            self.dataset_path = s.get("dataset_path", "")
+            self.train_path = s.get("train_path", "")
+            self.val_path = s.get("val_path", "")
+            self.epochs_input.setValue(s.get("epochs", 20))
+            self.imgsz_input.setCurrentText(str(s.get("imgsz", 640)))
+            self.device_select.setCurrentText(s.get("device", "cuda"))
+            self.lr_input.setValue(s.get("lr", 0.001))
+            self.batch_input.setValue(s.get("batch", 8))
+            self.workers_input.setValue(s.get("workers", 1))
+            self.patience_input.setValue(s.get("patience", 10))
+            self.class_names = {i: name for i, name in enumerate(s.get("classes", []))}
             self.class_list.clear()
-            for index, class_name in self.class_names.items():
-                self.class_list.addItem(f"{index}: {class_name}")
-
-            # Update the UI with loaded paths
+            for i, name in self.class_names.items():
+                self.class_list.addItem(f"{i}: {name}")
             self.dataset_label.setText(f"Selected Dataset: {self.dataset_path}")
             self.train_label.setText(f"Selected Train: {self.train_path}")
             self.val_label.setText(f"Selected Validation: {self.val_path}")
             self.model_label.setText(f"Selected Models: {', '.join([os.path.basename(p) for p in self.model_paths])}")
+            self.logs.append(f"Settings loaded from {path}")
 
-        self.logs.append(f"Settings loaded from {settings_path}")
-
-    def save_last_output_dir(self):
-        """Save the last used output directory to a file in the user's home directory."""
-        if self.output_dir:
-            home_dir = os.path.expanduser("~")  # Get the user's home directory
-            last_output_dir_file = os.path.join(home_dir, "last_output_dir.txt")
-            if os.path.exists(self.output_dir) and os.access(self.output_dir, os.W_OK):
-                with open(last_output_dir_file, "w") as f:
-                    f.write(self.output_dir)
-            else:
-                self.logs.append("Last output directory is invalid or inaccessible.")
-
-    def load_last_output_dir(self):
-        """Load the last used output directory from a file in the user's home directory."""
-        home_dir = os.path.expanduser("~")  # Get the user's home directory
-        last_output_dir_file = os.path.join(home_dir, "last_output_dir.txt")
-        if os.path.exists(last_output_dir_file):
-            with open(last_output_dir_file, "r") as f:
-                self.output_dir = f.read().strip()
-                if os.path.exists(self.output_dir):  # Check if the directory still exists
-                    self.output_label.setText(f"Selected Output Directory: {self.output_dir}")
-                    return True
-                else:
-                    self.logs.append("Last used output directory no longer exists.")
-        return False
 
 if __name__ == '__main__':
     from multiprocessing import freeze_support
     freeze_support()
-    # Decide whether to run training worker mode or the GUI
     if len(sys.argv) > 1 and sys.argv[1] == "--train":
         training_worker()
     else:
