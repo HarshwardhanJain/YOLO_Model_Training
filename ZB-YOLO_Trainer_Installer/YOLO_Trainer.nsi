@@ -114,6 +114,11 @@ Section "Install YOLO Trainer"
 
     CudaCheckComplete:
 
+    ; ==== Copy Files ====
+    MessageBox MB_OK "Extracting application files..."
+    File "D:\Seminar Research - Sem 6th\YOLOv8\ZB-YOLO_Trainer_Installer\GUI_Code.exe"
+    File "requirements.txt"
+
     ; ==== Create Virtual Environment ====
     MessageBox MB_OK "Creating virtual environment..."
     ExecWait '"$PythonInstalledPath\python.exe" -m venv "$INSTDIR\venv"'
@@ -125,11 +130,8 @@ Section "Install YOLO Trainer"
 
     ; ==== Install Dependencies ====
     MessageBox MB_OK "Installing dependencies..."
-    ExecWait 'cmd /C "$INSTDIR\venv\Scripts\python.exe" -m pip install -r "$INSTDIR\requirements.txt"'
-
-    ; ==== Copy Files ====
-    File "D:\Seminar Research - Sem 6th\YOLOv8\ZB-YOLO_Trainer_Installer\GUI_Code.exe"
-    File "requirements.txt"
+    ExecWait 'cmd /C ""$INSTDIR\venv\Scripts\python.exe" -m pip install -r "$INSTDIR\requirements.txt" > "$INSTDIR\pip_install.log" 2>&1"'
+    MessageBox MB_OK "Dependency installation complete. Please check pip_install.log in the installation folder for details."
 
     ; ==== Create Shortcuts ====
     CreateShortcut "$DESKTOP\YOLOTrainer.lnk" "$INSTDIR\GUI_Code.exe"
@@ -156,6 +158,7 @@ Section "Uninstall"
     ReadRegStr $INSTDIR HKLM "Software\YOLOTrainer" "InstallPath"
 
     MessageBox MB_OK "Removing YOLO Trainer files..."
+
     Delete "$INSTDIR\GUI_Code.exe"
     Delete "$INSTDIR\requirements.txt"
     RMDir /r "$INSTDIR\venv"
