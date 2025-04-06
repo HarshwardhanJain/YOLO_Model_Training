@@ -1,12 +1,10 @@
 ; NSIS Installer for YOLO Training UI
+
 Outfile "YOLO_Trainer_Installer.exe"
 
 InstallDir "$PROGRAMFILES\YOLOTrainer"
-RequestExecutionLevel admin  ; Ensure admin privileges
-; SilentInstall silent         ; Enable silent installation
+RequestExecutionLevel admin
 ShowInstDetails show
-
-; Check if already installed and show Uninstall option
 InstallDirRegKey HKLM "Software\YOLOTrainer" "InstallPath"
 
 Page directory
@@ -15,18 +13,20 @@ UninstPage uninstConfirm
 UninstPage instfiles
 
 Var PythonInstalledPath
-Var PythonVersionCheck
+Var PythonVersionOutput
 Var CUDAInstalled
 Var PythonInstalledByInstaller
 Var CUDAInstalledByInstaller
 
+SetCompress auto
+SetCompressor lzma
+
 Section "Install YOLO Trainer"
 
-    ; Set installation directory
     SetOutPath $INSTDIR
 
-    ; Kill any running instances of GUI_Code.exe
-    nsExec::Exec 'taskkill /F /IM GUI_Code.exe /T'
+    ; Kill any running instances
+    nsExec::ExecToStack 'taskkill /F /IM GUI_Code.exe /T'
 
     ; ==== Check if Python 3.11.4 is Installed ====
     ReadRegStr $PythonInstalledPath HKLM "SOFTWARE\Python\PythonCore\3.11\InstallPath" ""
@@ -34,24 +34,17 @@ Section "Install YOLO Trainer"
     ReadRegStr $PythonInstalledPath HKCU "SOFTWARE\Python\PythonCore\3.11\InstallPath" ""
 
 CheckPythonVersion:
-    StrCmp $PythonInstalledPath "" InstallPython  ; If not found, install it
-
-    ; Properly check Python version
-    nsExec::ExecToStack '"$PythonInstalledPath\python.exe" -c "import sys; print(sys.version)"'
-    Pop $PythonVersionCheck  ; Pop the return code (not needed here)
-    Pop $PythonVersionCheck  ; Pop the output (e.g., "3.11.4 (tags/v3.11.4:d2340ef, ...)")
-
-    ; Extract the first part of the version string (e.g., "3.11.4")
-    StrCpy $PythonVersionCheck $PythonVersionCheck 5  ; Extract the first 5 characters (e.g., "3.11.")
-
-    ; Compare the extracted version
-    StrCmp $PythonVersionCheck "3.11." PythonFound InstallPython  ; If version is not 3.11.x, install it
+    StrCmp $PythonInstalledPath "" InstallPython
+    nsExec::ExecToStack '"$PythonInstalledPath\python.exe" -c "import sys; print(sys.version.split()[0])"'
+    Pop $0 ; return code
+    Pop $PythonVersionOutput
+    StrCmp $PythonVersionOutput "3.11.4" PythonFound InstallPython
 
 InstallPython:
-    MessageBox MB_OK "Python 3.11.4 not found. Downloading and installing..."
-    ExecWait 'powershell -Command "& {Invoke-WebRequest -Uri https://www.python.org/ftp/python/3.11.4/python-3.11.4-amd64.exe -OutFile $INSTDIR\python_installer.exe}"'
-    ExecWait 'powershell -Command "& {Start-Process -FilePath $INSTDIR\python_installer.exe -ArgumentList \"/quiet InstallAllUsers=1 PrependPath=1\" -Wait}"'
-    Delete "$INSTDIR\python_installer.exe"
+    MessageBox MB_OK "Python 3.11.4 not found. Installing bundled setup..."
+    File "python-3.11.4-amd64.exe"
+    ExecWait '"$INSTDIR\python-3.11.4-amd64.exe" /quiet InstallAllUsers=1 PrependPath=1'
+    Delete "$INSTDIR\python-3.11.4-amd64.exe"
     StrCpy $PythonInstalledByInstaller 1
     Goto PythonCheckComplete
 
@@ -61,10 +54,9 @@ PythonFound:
 PythonCheckComplete:
 
     ; ==== Check if VS Code is Installed ====
-    ; Run the command to check for VS Code version
     nsExec::ExecToStack 'cmd /C code --version'
-    Pop $0  ; Pop the return code
-    StrCmp $0 "0" VSCodeFound InstallVSCode  ; If return code is 0, VS Code is found
+    Pop $0
+    StrCmp $0 "0" VSCodeFound InstallVSCode
 
 InstallVSCode:
     MessageBox MB_OK "VS Code not found. Downloading and installing..."
@@ -79,8 +71,7 @@ VSCodeFound:
 VSCodeCheckComplete:
 
     ; ==== Check if CUDA 11.8 is Installed ====
-    nsExec::ExecToStack '"C:\Program Files\NVIDIA Corporation\NVSMI\nvidia-smi.exe" --query-gpu=name --format=csv'
-    Pop $CUDAInstalled
+    ReadEnvStr $CUDAInstalled "CUDA_PATH_V11_8"
     StrCmp $CUDAInstalled "" InstallCuda CudaFound
 
 InstallCuda:
@@ -98,30 +89,33 @@ CudaCheckComplete:
 
     ; ==== Create Virtual Environment ====
     MessageBox MB_OK "Creating virtual environment..."
-    ExecWait 'cmd /C python -m venv "$INSTDIR\venv"'
+    ExecWait '"$PythonInstalledPath\python.exe" -m venv "$INSTDIR\venv"'
 
-    ; Add venv path to environment variables
+    ; Add to env and refresh
     WriteRegStr HKLM "SYSTEM\CurrentControlSet\Control\Session Manager\Environment" "YOLOTrainerVENV" "$INSTDIR\venv\Scripts"
+    ExecWait 'powershell -Command "[Environment]::SetEnvironmentVariable(\"YOLOTrainerVENV\", \"$INSTDIR\\venv\\Scripts\", [System.EnvironmentVariableTarget]::Machine)"'
+    ExecWait 'powershell -Command "& {[System.Runtime.InteropServices.Marshal]::PtrToStringAuto([System.Runtime.InteropServices.Marshal]::StringToHGlobalAuto(\"Environment\")); [Environment]::Exit(0)}"'
 
     ; ==== Install Dependencies ====
     MessageBox MB_OK "Installing dependencies..."
-    ExecWait 'cmd /C "$INSTDIR\venv\Scripts\python.exe" -m pip install -r "$INSTDIR\requirements.txt" || pip install ultralytics torch numpy opencv-python"'
+    ExecWait 'cmd /C "$INSTDIR\venv\Scripts\python.exe" -m pip install -r "$INSTDIR\requirements.txt"'
 
-    ; ==== Copy Application Files ====
+    ; ==== Copy Files ====
     File "D:\Seminar Research - Sem 6th\YOLOv8\ZB-YOLO_Trainer_Installer\GUI_Code.exe"
     File "requirements.txt"
 
     ; ==== Create Shortcuts ====
     CreateShortcut "$DESKTOP\YOLOTrainer.lnk" "$INSTDIR\GUI_Code.exe"
+    CreateDirectory "$SMPROGRAMS\YOLOTrainer"
     CreateShortcut "$SMPROGRAMS\YOLOTrainer\YOLOTrainer.lnk" "$INSTDIR\GUI_Code.exe"
 
-    ; ==== Register Application for Uninstallation ====
+    ; ==== Register Uninstaller ====
     WriteRegStr HKLM "Software\YOLOTrainer" "InstallPath" "$INSTDIR"
     WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\YOLOTrainer" "DisplayName" "YOLO Trainer"
     WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\YOLOTrainer" "UninstallString" '"$INSTDIR\uninstall.exe"'
     WriteUninstaller "$INSTDIR\uninstall.exe"
 
-    ; ==== Log Installation ====
+    ; ==== Log Install ====
     FileOpen $0 "$INSTDIR\install_log.txt" w
     FileWrite $0 "Installation completed successfully."
     FileClose $0
@@ -130,43 +124,38 @@ CudaCheckComplete:
 
 SectionEnd
 
-; ===== UNINSTALL SECTION =====
 Section "Uninstall"
 
     ReadRegStr $INSTDIR HKLM "Software\YOLOTrainer" "InstallPath"
 
-    ; Remove application files
     MessageBox MB_OK "Removing YOLO Trainer files..."
     Delete "$INSTDIR\GUI_Code.exe"
     Delete "$INSTDIR\requirements.txt"
     RMDir /r "$INSTDIR\venv"
     RMDir "$INSTDIR"
 
-    ; Remove shortcuts
     Delete "$DESKTOP\YOLOTrainer.lnk"
     Delete "$SMPROGRAMS\YOLOTrainer\YOLOTrainer.lnk"
+    RMDir "$SMPROGRAMS\YOLOTrainer"
 
-    ; If Python was installed by the installer, uninstall it
     StrCmp $PythonInstalledByInstaller 1 0 SkipPythonUninstall
     MessageBox MB_OKCANCEL "Do you want to uninstall Python 3.11.4?" IDOK UninstallPython
     Goto SkipPythonUninstall
 
 UninstallPython:
-    nsExec::Exec 'cmd /C rmdir /s /q "$PythonInstalledPath"'
+    MessageBox MB_ICONEXCLAMATION "Python was installed globally. Manual uninstall is safer."
 
 SkipPythonUninstall:
 
-    ; If CUDA was installed by the installer, uninstall it
     StrCmp $CUDAInstalledByInstaller 1 0 SkipCudaUninstall
     MessageBox MB_OKCANCEL "Do you want to uninstall CUDA 11.8?" IDOK UninstallCuda
     Goto SkipCudaUninstall
 
 UninstallCuda:
-    nsExec::Exec 'cmd /C rmdir /s /q "C:\Program Files\NVIDIA Corporation\CUDA 11.8"'
+    MessageBox MB_ICONEXCLAMATION "Please uninstall CUDA 11.8 manually using the NVIDIA control panel or Programs & Features."
 
 SkipCudaUninstall:
 
-    ; Remove registry keys
     DeleteRegKey HKLM "Software\YOLOTrainer"
     DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\YOLOTrainer"
 
