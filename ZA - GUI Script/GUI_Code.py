@@ -396,11 +396,10 @@ class YOLOTrainer(QWidget):
             # This avoids any file association that might redirect to VS Code.
             command = f'"{exe_path}" "{script_path}" --train "{json_config_path}"'
             if os.name == "nt":
-                # For Windows, open one CMD window per model.
-                subprocess.Popen(f'start "" cmd.exe /K "{command}"', shell=True)
+                # For Windows, open one CMD window per model using /C to run the command and close
+                subprocess.Popen(f'start "" cmd.exe /C "{command}"', shell=True)
             else:
                 # For Linux/macOS, use a terminal emulator (with fallback)
-                import shlex
                 exe_path_quoted = shlex.quote(exe_path)
                 script_path_quoted = shlex.quote(script_path)
                 json_config_quoted = shlex.quote(json_config_path)
