@@ -321,13 +321,13 @@ class YOLOTrainer(QWidget):
         num_gpus = torch.cuda.device_count() if selected_device == "cuda" and torch.cuda.is_available() else 0
 
         import math
-        exe_path = sys.executable
-        script_path = sys.executable if getattr(sys, 'frozen', False) else os.path.abspath(__file__)
+        exe_path = sys.executable  # Only use this. Do NOT add script path when frozen.
 
         for i, model_path in enumerate(self.model_paths):
             model_output_dir = os.path.join(self.output_dir, f"output_model_{i+1}")
             os.makedirs(model_output_dir, exist_ok=True)
 
+            # Write YAML file
             yaml_path = os.path.join(model_output_dir, "config.yaml")
             with open(yaml_path, "w") as f:
                 yaml.safe_dump({
@@ -358,8 +358,13 @@ class YOLOTrainer(QWidget):
             with open(config_path, "w") as f:
                 json.dump(config, f)
 
-            command = f'"{exe_path}" "{script_path}" --train "{config_path}"'
+            # Per-model log path
+            log_path = os.path.join(model_output_dir, "log.txt")
+
+            # Corrected command using only exe_path
+            command = f'"{exe_path}" --train "{config_path}" > "{log_path}" 2>&1'
             command = f'echo Launching training... & {command} & echo Training ended. & pause'
+
             subprocess.Popen(f'start "" cmd.exe /K "{command}"', shell=True)
 
         self.logs.append("All training processes started in separate CMD windows!")
@@ -472,7 +477,12 @@ class YOLOTrainer(QWidget):
 if __name__ == '__main__':
     from multiprocessing import freeze_support
     freeze_support()
-    if len(sys.argv) > 1 and sys.argv[1] == "--train":
+
+    # Log all command-line arguments for debugging
+    logging.debug(f"Command-line arguments: {sys.argv}")
+
+    # Robust: check if '--train' flag is passed (any position)
+    if any(arg == "--train" for arg in sys.argv):
         training_worker()
     else:
         app = QApplication(sys.argv)
