@@ -81,7 +81,6 @@ class YOLOTrainer(QWidget):
         self.train_path = None
         self.val_path = None
         self.class_names = {}
-        self.logs = None
         self.output_dir = None
 
         self.init_page_one()
@@ -193,26 +192,6 @@ class YOLOTrainer(QWidget):
         self.previous_button.clicked.connect(lambda: self.stack.setCurrentIndex(1))
         layout.addWidget(self.previous_button)
 
-        logs_label = QLabel("Training Logs:")
-        logs_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        layout.addWidget(logs_label)
-
-        self.logs = QTextEdit()
-        self.logs.setReadOnly(True)
-        layout.addWidget(self.logs)
-
-        self.clear_logs_button = QPushButton("Clear Logs")
-        self.clear_logs_button.clicked.connect(lambda: self.logs.clear())
-        layout.addWidget(self.clear_logs_button)
-
-        self.save_logs_button = QPushButton("Save Logs")
-        self.save_logs_button.clicked.connect(self.save_logs)
-        layout.addWidget(self.save_logs_button)
-
-        self.log_timer = QTimer()
-        self.log_timer.timeout.connect(self.update_logs)
-        self.log_timer.start(1000)
-
         page.setLayout(layout)
         self.stack.addWidget(page)
 
@@ -304,30 +283,28 @@ class YOLOTrainer(QWidget):
         return all(os.path.exists(p) for p in [self.dataset_path, self.train_path, self.val_path, self.output_dir])
 
     def start_training(self):
+        # Validate that all required paths and class definitions have been provided.
         if not all([self.model_paths, self.dataset_path, self.train_path, self.val_path, self.output_dir]):
             QMessageBox.critical(self, "Error", "Please select all paths before training.")
             return
         if not self.class_names:
             QMessageBox.critical(self, "Error", "No classes defined.")
             return
-        if not self.validate_paths():
-            QMessageBox.critical(self, "Error", "One or more paths are invalid.")
-            return
 
         self.save_settings()
-        self.logs.append("Starting Training...")
+        logging.info("Starting Training...")
 
-        selected_device = self.device_select.currentText()
-        num_gpus = torch.cuda.device_count() if selected_device == "cuda" and torch.cuda.is_available() else 0
+        exe_path = sys.executable     # Path to the Python interpreter.
+        script_path = sys.argv[0]       # Path to your current script.
+        
+        import time
 
-        import math
-        exe_path = sys.executable  # Only use this. Do NOT add script path when frozen.
-
+        # For each selected model, create the configuration and start a new training process.
         for i, model_path in enumerate(self.model_paths):
             model_output_dir = os.path.join(self.output_dir, f"output_model_{i+1}")
             os.makedirs(model_output_dir, exist_ok=True)
 
-            # Write YAML file
+            # Create the YAML configuration file used by YOLO.
             yaml_path = os.path.join(model_output_dir, "config.yaml")
             with open(yaml_path, "w") as f:
                 yaml.safe_dump({
@@ -337,11 +314,14 @@ class YOLOTrainer(QWidget):
                     "names": self.class_names,
                 }, f)
 
-            assigned_device = f"cuda:{i % num_gpus}" if num_gpus > 0 else "cpu"
-            jobs_per_gpu = math.ceil(len(self.model_paths) / num_gpus) if num_gpus > 0 else 1
-            effective_batch = max(1, self.batch_input.value() // jobs_per_gpu)
-            effective_workers = max(1, self.workers_input.value() // jobs_per_gpu)
+            # Determine the device.
+            if self.device_select.currentText() == "cuda" and torch.cuda.is_available():
+                num_gpus = torch.cuda.device_count()
+                assigned_device = f"cuda:{i % num_gpus}" if num_gpus > 0 else "cpu"
+            else:
+                assigned_device = "cpu"
 
+            # Build the training configuration dictionary.
             config = {
                 "model_path": model_path,
                 "yaml_path": yaml_path,
@@ -349,54 +329,53 @@ class YOLOTrainer(QWidget):
                 "imgsz": int(self.imgsz_input.currentText()),
                 "device": assigned_device,
                 "lr0": self.lr_input.value(),
-                "batch": effective_batch,
-                "workers": effective_workers,
+                "batch": self.batch_input.value(),
+                "workers": self.workers_input.value(),
                 "patience": self.patience_input.value()
             }
 
+            # Write the configuration to a JSON file.
             config_path = os.path.join(model_output_dir, "train_config.json")
             with open(config_path, "w") as f:
                 json.dump(config, f)
 
-            # Per-model log path
-            log_path = os.path.join(model_output_dir, "log.txt")
+            # Allow some time for the config file to be written.
+            time.sleep(0.1)
 
-            # Corrected command using only exe_path
-            command = f'"{exe_path}" --train "{config_path}" > "{log_path}" 2>&1'
-            command = f'echo Launching training... & {command} & echo Training ended. & pause'
+            # Build the command that launches the training process.
+            # The command will be of the form:
+            #     "python_executable" "script_path" --train "config_path"
+            command = f'"{exe_path}" "{script_path}" --train "{config_path}"'
+            logging.info(f"Executing command for model {i+1}: {command}")
 
-            subprocess.Popen(f'start "" cmd.exe /K "{command}"', shell=True)
+            # Launch a new CMD window for this training process.
+            # By enclosing {command} in extra quotes after /K, the entire command is passed correctly,
+            # even if paths contain spaces.
+            subprocess.Popen(f'start "Model {i+1} Training" cmd.exe /K "{command}"', shell=True)
 
-        self.logs.append("All training processes started in separate CMD windows!")
-
-    def update_logs(self):
-        if not self.output_dir:
-            return
-        max_lines = 100
-        combined_logs = []
-        for i in range(len(self.model_paths)):
-            log_file = os.path.join(self.output_dir, f"output_model_{i+1}", "log.txt")
-            combined_logs.append(f"===== Model {i+1} Logs =====\n")
-            if os.path.exists(log_file):
-                with open(log_file, "r") as f:
-                    lines = f.readlines()[-max_lines:]
-                    combined_logs.extend(lines)
-            else:
-                combined_logs.append("Log file not found.\n")
-            combined_logs.append("\n")
-        self.logs.setPlainText("".join(combined_logs))
-        self.logs.verticalScrollBar().setValue(self.logs.verticalScrollBar().maximum())
+        logging.info("All training processes have been started in separate CMD windows!")
 
     def closeEvent(self, event):
-        self.logs.clear()
-        event.accept()
+        reply = QMessageBox.question(
+            self, "Exit", "Do you want to save the application logs before quitting?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No | QMessageBox.StandardButton.Cancel
+        )
 
-    def save_logs(self):
-        if self.logs.toPlainText():
+        if reply == QMessageBox.StandardButton.Cancel:
+            event.ignore()
+            return
+
+        if reply == QMessageBox.StandardButton.Yes:
             save_path, _ = QFileDialog.getSaveFileName(self, "Save Logs", "", "Text Files (*.txt)")
             if save_path:
-                with open(save_path, "w") as f:
-                    f.write(self.logs.toPlainText())
+                try:
+                    log_src = os.path.join(log_dir, "app_log.txt")
+                    with open(log_src, "r", encoding="utf-8") as f_src, open(save_path, "w", encoding="utf-8") as f_dst:
+                        f_dst.write(f_src.read())
+                except Exception as e:
+                    QMessageBox.warning(self, "Error", f"Could not save log: {e}")
+
+        event.accept()
 
     def save_last_output_dir(self):
         if self.output_dir:
@@ -418,7 +397,7 @@ class YOLOTrainer(QWidget):
 
     def save_settings(self):
         if not self.output_dir:
-            self.logs.append("Error: Output directory not selected. Cannot save settings.")
+            logging.error("Error: Output directory not selected. Cannot save settings.")
             return
 
         os.makedirs(self.output_dir, exist_ok=True)
@@ -443,7 +422,7 @@ class YOLOTrainer(QWidget):
         with open(settings_path, "w") as f:
             json.dump(settings, f)
 
-        self.logs.append(f"Settings saved to {settings_path}")
+        logging.info(f"Settings saved to {settings_path}")
 
     def load_settings(self):
         if not self.output_dir:
@@ -471,7 +450,6 @@ class YOLOTrainer(QWidget):
             self.train_label.setText(f"Selected Train: {self.train_path}")
             self.val_label.setText(f"Selected Validation: {self.val_path}")
             self.model_label.setText(f"Selected Models: {', '.join([os.path.basename(p) for p in self.model_paths])}")
-            self.logs.append(f"Settings loaded from {path}")
 
 
 if __name__ == '__main__':
@@ -481,10 +459,16 @@ if __name__ == '__main__':
     # Log all command-line arguments for debugging
     logging.debug(f"Command-line arguments: {sys.argv}")
 
-    # Robust: check if '--train' flag is passed (any position)
-    if any(arg == "--train" for arg in sys.argv):
-        training_worker()
+    if "--train" in sys.argv:
+        idx = sys.argv.index("--train")
+        if len(sys.argv) > idx + 1:
+            logging.debug("Detected --train flag. Launching training_worker()")
+            training_worker()
+        else:
+            logging.error("Missing config path after --train")
+            sys.exit(1)
     else:
+        logging.debug("No --train flag. Launching GUI.")
         app = QApplication(sys.argv)
         window = YOLOTrainer()
         window.show()
