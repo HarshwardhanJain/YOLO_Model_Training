@@ -4,20 +4,20 @@ Test2/
 labels_XML/
 labels_XML-2/
 runs/
-W - Smaller Dataset/
+W-Smaller-Dataset/
 yolo11n.pt
 yolo11m.pt
 GUI_Code.spec
-Z1 - Main Output Folder/
+Z1-Main-Output-Folder/
 yolo_env
-ZB-YOLO_Trainer_Installer/GUI_Code.exe
-ZB-YOLO_Trainer_Installer/python-3.11.4-amd64.exe
-ZB-YOLO_Trainer_Installer/requirements.txt
-ZB-YOLO_Trainer_Installer/YOLO_Trainer_Installer.exe
-ZA - GUI Script/logs/
-ZA - GUI Script/build/
-ZA - GUI Script/dist/
-ZA - GUI Script/GUI_Code.spec
+ZB-YOLO-Trainer-Installer/GUI_Code.exe
+ZB-YOLO-Trainer-Installer/python-3.11.4-amd64.exe
+ZB-YOLO-Trainer-Installer/requirements.txt
+ZB-YOLO-Trainer-Installer/YOLO_Trainer_Installer.exe
+ZA-GUI-Script/logs/
+ZA-GUI-Script/build/
+ZA-GUI-Script/dist/
+ZA-GUI-Script/GUI_Code.spec
 build/
 dist/
-ZA - GUI Script/logs
+ZA-GUI-Script/logs

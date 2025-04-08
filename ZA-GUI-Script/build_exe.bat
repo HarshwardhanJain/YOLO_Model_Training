@@ -1,7 +1,7 @@
 @echo off
 
 pyinstaller --onefile --noconsole --clean ^
---icon="D:\Seminar Research - Sem 6th\YOLOv8\ZA - GUI Script\star.ico" ^
+--icon="ZA - GUI Script\icon.ico" ^
 --hidden-import=jaraco.text ^
 --hidden-import=jaraco.functools ^
 --hidden-import=ultralytics ^
@@ -24,4 +24,4 @@ pyinstaller --onefile --noconsole --clean ^
 --copy-metadata=setuptools ^
 --copy-metadata=wheel ^
 --copy-metadata=PyQt6 ^
-"D:\Seminar Research - Sem 6th\YOLOv8\ZA - GUI Script\GUI_Code.py"
+"ZA-GUI-Script\GUI_Code.py"
