@@ -1,7 +1,7 @@
 @echo off
 
 pyinstaller --onefile --noconsole --clean ^
---icon="ZA - GUI Script\icon.ico" ^
+--icon="ZA-GUI-Script\icon.ico" ^
 --hidden-import=jaraco.text ^
 --hidden-import=jaraco.functools ^
 --hidden-import=ultralytics ^
