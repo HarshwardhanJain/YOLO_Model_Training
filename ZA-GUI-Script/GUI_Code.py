@@ -6,6 +6,7 @@ import torch
 import subprocess
 import shlex
 import logging
+
 from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtWidgets import (
     QApplication, QWidget, QVBoxLayout, QLabel, QPushButton, QFileDialog,
@@ -14,30 +15,40 @@ from PyQt6.QtWidgets import (
 )
 from PyQt6.QtGui import QIcon
 
+# ---------------- Helper for resource paths ----------------
+def resource_path(relative_path):
+    """
+    Get absolute path to resource, works for development and for PyInstaller frozen apps.
+    If frozen, sys._MEIPASS is used; otherwise, the directory of the current script is used.
+    """
+    try:
+        base_path = sys._MEIPASS
+    except AttributeError:
+        base_path = os.path.abspath(os.path.dirname(__file__))
+    return os.path.join(base_path, relative_path)
 
-# -------- LOGGING SETUP --------
+# ---------------- Logging Setup ----------------
+# Use resource_path for logs so they are generated in the same directory as the executable if needed.
 base_path = os.path.dirname(sys.executable if getattr(sys, 'frozen', False) else __file__)
 log_dir = os.path.join(base_path, "logs")
 os.makedirs(log_dir, exist_ok=True)
 log_file = os.path.join(log_dir, "app_log.txt")
 
 logging.basicConfig(
-    level=logging.INFO,     # Changed from DEBUG to INFO if you want to suppress debug output
+    level=logging.INFO,     # Adjust logging level as needed
     format="%(asctime)s - %(levelname)s - %(message)s",
     handlers=[
         logging.FileHandler(log_file, mode='w', encoding='utf-8'),
         logging.StreamHandler(sys.stdout)
     ]
 )
-
 # Optionally raise matplotlib's log level to WARNING:
 logging.getLogger("matplotlib").setLevel(logging.WARNING)
-
 logging.info("Application started.")
-# --------------------------------
 
+# ---------------- Training Worker ----------------
 def training_worker():
-    # Restore stdout/stderr so Ultralytics prints show in CMD too
+    # Restore stdout/stderr so Ultralytics prints show in a console if one is opened.
     sys.stdout = sys.__stdout__
     sys.stderr = sys.__stderr__
     
@@ -70,11 +81,13 @@ def training_worker():
         sys.exit(1)
     sys.exit(0)
 
+# ---------------- Main GUI Application ----------------
 class YOLOTrainer(QWidget):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("YOLO Training UI")
-        icon_path = os.path.join(os.path.dirname(sys.argv[0]), "icon.ico")
+        # Use the resource_path helper to locate icon.ico regardless of location
+        icon_path = resource_path("icon.ico")
         self.setWindowIcon(QIcon(icon_path))
         self.setGeometry(100, 100, 600, 600)
 
@@ -319,7 +332,7 @@ class YOLOTrainer(QWidget):
                     "names": self.class_names,
                 }, f)
 
-            # Assign device
+            # Determine device
             if self.device_select.currentText() == "cuda" and torch.cuda.is_available():
                 num_gpus = torch.cuda.device_count()
                 assigned_device = f"cuda:{i % num_gpus}" if num_gpus > 0 else "cpu"
@@ -344,15 +357,15 @@ class YOLOTrainer(QWidget):
 
             time.sleep(0.1)
 
-            # === 🔧 UPDATED: subprocess Popen with clean command formatting ===
+            # Execute training process in a new console window.
+            # NOTE: If the training commands are still not visible,
+            # consider building the training component as a separate console application.
             cmd = [
                 exe_path,
-                script_path,
                 "--train",
                 config_path
             ]
             logging.info(f"Executing: {cmd}")
-
             subprocess.Popen(cmd, creationflags=subprocess.CREATE_NEW_CONSOLE)
 
         logging.info("All training processes started.")
@@ -453,12 +466,10 @@ class YOLOTrainer(QWidget):
             self.val_label.setText(f"Selected Validation: {self.val_path}")
             self.model_label.setText(f"Selected Models: {', '.join([os.path.basename(p) for p in self.model_paths])}")
 
-
 if __name__ == '__main__':
     from multiprocessing import freeze_support
     freeze_support()
 
-    # Log all command-line arguments for debugging
     logging.debug(f"Command-line arguments: {sys.argv}")
 
     if "--train" in sys.argv:

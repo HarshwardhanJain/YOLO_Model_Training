@@ -36,9 +36,10 @@ binaries += tmp_ret[1]
 hiddenimports += tmp_ret[2]
 
 # === Analysis ===
+# Set the pathex to the folder containing your GUI script and icon.
 a = Analysis(
     ['GUI_Code.py'],
-    pathex=[],
+    pathex=['D:\\Seminar Research - Sem 6th\\YOLOv8\\ZA-GUI-Script'],
     binaries=binaries,
     datas=datas,
     hiddenimports=hiddenimports,
@@ -66,11 +67,11 @@ exe = EXE(
     upx=True,
     upx_exclude=[],
     runtime_tmpdir=None,
-    console=False,
+    console=True,  # Set to True now; change to False once debugging is complete if desired.
     disable_windowed_traceback=False,
     argv_emulation=False,
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    icon=['icon.ico'],  # Icon bundled
+    icon='icon.ico',  # Reference the icon as a string.
 )
