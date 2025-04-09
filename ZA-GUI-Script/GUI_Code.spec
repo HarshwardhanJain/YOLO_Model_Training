@@ -1,0 +1,76 @@
+# -*- mode: python ; coding: utf-8 -*-
+
+from PyInstaller.utils.hooks import collect_submodules, collect_all, copy_metadata
+
+# === Hidden imports and metadata ===
+datas = []
+binaries = []
+hiddenimports = [
+    'jaraco.text', 'jaraco.functools', 'ultralytics', 
+    'torch._C', 'multiprocessing.spawn', 'PyQt6.sip', 'appdirs'
+]
+
+# === Metadata dependencies ===
+datas += copy_metadata('torch')
+datas += copy_metadata('ultralytics')
+datas += copy_metadata('PyYAML')
+datas += copy_metadata('jaraco.text')
+datas += copy_metadata('jaraco.functools')
+datas += copy_metadata('appdirs')
+datas += copy_metadata('setuptools')
+datas += copy_metadata('wheel')
+datas += copy_metadata('PyQt6')
+datas += [('icon.ico', 'icon.ico')]
+
+# === Submodules ===
+hiddenimports += collect_submodules('torch')
+hiddenimports += collect_submodules('ultralytics')
+hiddenimports += collect_submodules('jaraco.text')
+hiddenimports += collect_submodules('jaraco.functools')
+hiddenimports += collect_submodules('appdirs')
+
+# === PyQt6 support ===
+tmp_ret = collect_all('PyQt6')
+datas += tmp_ret[0]
+binaries += tmp_ret[1]
+hiddenimports += tmp_ret[2]
+
+# === Analysis ===
+a = Analysis(
+    ['GUI_Code.py'],
+    pathex=[],
+    binaries=binaries,
+    datas=datas,
+    hiddenimports=hiddenimports,
+    hookspath=[],
+    hooksconfig={},
+    runtime_hooks=[],
+    excludes=[],
+    noarchive=False,
+    optimize=0,
+)
+
+pyz = PYZ(a.pure)
+
+# === Executable with icon ===
+exe = EXE(
+    pyz,
+    a.scripts,
+    a.binaries,
+    a.datas,
+    [],
+    name='GUI_Code',
+    debug=False,
+    bootloader_ignore_signals=False,
+    strip=False,
+    upx=True,
+    upx_exclude=[],
+    runtime_tmpdir=None,
+    console=False,
+    disable_windowed_traceback=False,
+    argv_emulation=False,
+    target_arch=None,
+    codesign_identity=None,
+    entitlements_file=None,
+    icon=['icon.ico'],  # Icon bundled
+)

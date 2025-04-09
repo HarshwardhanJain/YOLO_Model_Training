@@ -12,6 +12,8 @@ from PyQt6.QtWidgets import (
     QSpinBox, QDoubleSpinBox, QComboBox, QLineEdit, QStackedWidget, QListWidget,
     QHBoxLayout, QTextEdit, QMessageBox
 )
+from PyQt6.QtGui import QIcon
+
 
 # -------- LOGGING SETUP --------
 base_path = os.path.dirname(sys.executable if getattr(sys, 'frozen', False) else __file__)
@@ -72,6 +74,8 @@ class YOLOTrainer(QWidget):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("YOLO Training UI")
+        icon_path = os.path.join(os.path.dirname(sys.argv[0]), "icon.ico")
+        self.setWindowIcon(QIcon(icon_path))
         self.setGeometry(100, 100, 600, 600)
 
         self.stack = QStackedWidget()
@@ -286,7 +290,6 @@ class YOLOTrainer(QWidget):
         return all(os.path.exists(p) for p in [self.dataset_path, self.train_path, self.val_path, self.output_dir])
 
     def start_training(self):
-        # Validate that all required paths and class definitions have been provided.
         if not all([self.model_paths, self.dataset_path, self.train_path, self.val_path, self.output_dir]):
             QMessageBox.critical(self, "Error", "Please select all paths before training.")
             return
@@ -297,17 +300,16 @@ class YOLOTrainer(QWidget):
         self.save_settings()
         logging.info("Starting Training...")
 
-        exe_path = sys.executable     # Path to the Python interpreter.
-        script_path = sys.argv[0]       # Path to your current script.
-        
+        exe_path = sys.executable
+        script_path = sys.argv[0]
+
         import time
 
-        # For each selected model, create the configuration and start a new training process.
         for i, model_path in enumerate(self.model_paths):
             model_output_dir = os.path.join(self.output_dir, f"output_model_{i+1}")
             os.makedirs(model_output_dir, exist_ok=True)
 
-            # Create the YAML configuration file used by YOLO.
+            # Write YAML config
             yaml_path = os.path.join(model_output_dir, "config.yaml")
             with open(yaml_path, "w") as f:
                 yaml.safe_dump({
@@ -317,14 +319,13 @@ class YOLOTrainer(QWidget):
                     "names": self.class_names,
                 }, f)
 
-            # Determine the device.
+            # Assign device
             if self.device_select.currentText() == "cuda" and torch.cuda.is_available():
                 num_gpus = torch.cuda.device_count()
                 assigned_device = f"cuda:{i % num_gpus}" if num_gpus > 0 else "cpu"
             else:
                 assigned_device = "cpu"
 
-            # Build the training configuration dictionary.
             config = {
                 "model_path": model_path,
                 "yaml_path": yaml_path,
@@ -337,26 +338,24 @@ class YOLOTrainer(QWidget):
                 "patience": self.patience_input.value()
             }
 
-            # Write the configuration to a JSON file.
             config_path = os.path.join(model_output_dir, "train_config.json")
             with open(config_path, "w") as f:
                 json.dump(config, f)
 
-            # Allow some time for the config file to be written.
             time.sleep(0.1)
 
-            # Build the command that launches the training process.
-            # The command will be of the form:
-            #     "python_executable" "script_path" --train "config_path"
-            command = f'"{exe_path}" "{script_path}" --train "{config_path}"'
-            logging.info(f"Executing command for model {i+1}: {command}")
+            # === 🔧 UPDATED: subprocess Popen with clean command formatting ===
+            cmd = [
+                exe_path,
+                script_path,
+                "--train",
+                config_path
+            ]
+            logging.info(f"Executing: {cmd}")
 
-            # Launch a new CMD window for this training process.
-            # By enclosing {command} in extra quotes after /K, the entire command is passed correctly,
-            # even if paths contain spaces.
-            subprocess.Popen(f'start "Model {i+1} Training" cmd.exe /K "{command}"', shell=True)
+            subprocess.Popen(cmd, creationflags=subprocess.CREATE_NEW_CONSOLE)
 
-        logging.info("All training processes have been started in separate CMD windows!")
+        logging.info("All training processes started.")
 
     def closeEvent(self, event):
         reply = QMessageBox.question(

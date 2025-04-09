@@ -1,4 +1,5 @@
 @echo off
+echo Building YOLO GUI...
 
 pyinstaller --onefile --noconsole --clean ^
 --icon="ZA-GUI-Script\icon.ico" ^
@@ -25,3 +26,6 @@ pyinstaller --onefile --noconsole --clean ^
 --copy-metadata=wheel ^
 --copy-metadata=PyQt6 ^
 "ZA-GUI-Script\GUI_Code.py"
+
+echo Build complete!
+pause
