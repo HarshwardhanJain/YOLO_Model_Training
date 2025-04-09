@@ -116,8 +116,9 @@ Section "Install YOLO Trainer"
 
     ; ==== Copy Files ====
     MessageBox MB_OK "Extracting application files..."
-    File "D:\Seminar Research - Sem 6th\YOLOv8\ZB-YOLO_Trainer_Installer\GUI_Code.exe"
+    File "GUI_Code.exe"
     File "requirements.txt"
+    File "yolo11n.pt"
 
     ; ==== Create Virtual Environment ====
     MessageBox MB_OK "Creating virtual environment..."
