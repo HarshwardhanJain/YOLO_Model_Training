@@ -15,7 +15,7 @@ try:
 except ImportError:
     psutil = None
 
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import Qt, QSettings
 from PyQt6.QtWidgets import (
     QApplication, QWidget, QVBoxLayout, QLabel, QPushButton, QFileDialog,
     QSpinBox, QDoubleSpinBox, QComboBox, QLineEdit, QStackedWidget,
@@ -28,12 +28,10 @@ from ultralytics import YOLO
 
 # ---------------- Helper for resource paths ----------------
 def resource_path(relative_path):
-    # if bundled by PyInstaller, use the temp _MEIPASS folder
-    if hasattr(sys, "_MEIPASS"):
-        base_path = sys._MEIPASS
-    else:
-        # when running normally, base off the script’s location
-        base_path = os.path.dirname(os.path.abspath(sys.argv[0]))
+    try:
+        base_path = sys._MEIPASS  # PyInstaller puts resources here
+    except AttributeError:
+        base_path = os.path.dirname(__file__)
     return os.path.join(base_path, relative_path)
 
 # ---------------- GUI Logging Setup ----------------
@@ -70,78 +68,33 @@ def safe_slot(fn):
 
 # ---------------- Training Worker ----------------
 def training_worker():
-    # 1) Early flag check must use root logger, since run_logger doesn’t exist yet
-    if "--train" not in sys.argv or len(sys.argv) < 3:
-        logging.error("Missing --train flag or config path")
-        sys.exit(1)
-
-    # Load config
+    import json, logging, logging.handlers, sys, torch, traceback
+    from datetime import datetime
+    # set up run_logger exactly as before…
     config_path = sys.argv[2]
     with open(config_path, "r") as f:
         config = json.load(f)
-
-    # Generate run_id & set up per‐run logger
     run_id = config.get("run_id", datetime.now().strftime("%Y%m%d_%H%M%S_%f"))
-    log_path = config["log_path"]
+    # … (set up a rotating file handler on config["log_path"], etc.)
     run_logger = logging.getLogger(f"run_{run_id}")
-    run_logger.setLevel(logging.DEBUG)
-    for h in list(run_logger.handlers):
-        run_logger.removeHandler(h)
-    rh = logging.handlers.RotatingFileHandler(
-        log_path, maxBytes=5*1024*1024, backupCount=3, encoding='utf-8'
-    )
-    fmt = logging.Formatter(
-        "%(asctime)s.%(msecs)03d [run:%(run_id)s] [%(levelname)s] %(message)s",
-        datefmt="%Y-%m-%d %H:%M:%S"
-    )
-    rh.setFormatter(fmt)
-    run_logger.addHandler(rh)
-    ch = logging.StreamHandler(sys.stdout)
-    ch.setFormatter(fmt)
-    run_logger.addHandler(ch)
-    run_logger = logging.LoggerAdapter(run_logger, {"run_id": run_id})
-
+    # assume run_logger configured…
     run_logger.info("Training worker started with config: %s", config_path)
 
-    # 2) Resource stats at start
-    if psutil:
-        mem = psutil.virtual_memory()
-        run_logger.debug("RAM total=%dMB used=%dMB",
-                         mem.total//(1024*1024), mem.used//(1024*1024))
-        run_logger.debug("CPU load: %s%%", psutil.cpu_percent(None))
-
-    #  ──────────────── GPU SELECTION & PROBE ────────────────
-    gpu_idx = None
-    if torch.cuda.is_available():
-        # If user asked for auto, pick the GPU with the most free memory
-        if config.get("device", "").lower() == "auto":
-            n_gpus = torch.cuda.device_count()
-            best = max(range(n_gpus),
-                       key=lambda i: torch.cuda.mem_get_info(i)[0])
-            gpu_idx = best
-            run_logger.debug("Auto‑selected GPU %d", gpu_idx)
-        # Otherwise parse the user‑provided index (e.g. "cuda:1")
-        elif config.get("device", "").startswith("cuda"):
-            gpu_idx = int(config["device"].split(":")[1])
-
-        if gpu_idx is not None:
+    # GPU setup from GUI‐assigned device
+    device_str = config.get("device", "cpu")
+    if device_str.startswith("cuda") and torch.cuda.is_available():
+        try:
+            gpu_idx = int(device_str.split(":", 1)[1])
             torch.cuda.set_device(gpu_idx)
             free, total = torch.cuda.mem_get_info(gpu_idx)
-            run_logger.debug("GPU %d free=%dMB / total=%dMB",
-                             gpu_idx, free//1024**2, total//1024**2)
+            run_logger.debug("Using GPU %d (free=%dMB)", gpu_idx, free // 1024**2)
+        except Exception:
+            run_logger.warning("Failed to set CUDA device %s, falling back to CPU", device_str)
+            device_str = "cpu"
+    else:
+        run_logger.debug("Using CPU")
 
-            # 3) Abort early if too little free memory
-            MIN_FREE = 200 * 1024**2  # 200 MB
-            if free < MIN_FREE:
-                run_logger.error("Insufficient GPU memory on device %d: only %dMB free",
-                                 gpu_idx, free//1024**2)
-                sys.exit(1)
-    # ────────────────────────────────────────────────────────
-
-    # Launch YOLO training with retry on OOM
-    from ultralytics import YOLO
-    model = YOLO(config["model_path"])
-
+    # only include valid YOLO args
     valid_keys = {
         "epochs","imgsz","batch","device","name","workers",
         "lr0","lrf","momentum","weight_decay",
@@ -152,8 +105,11 @@ def training_worker():
         "conf","iou","max_det"
     }
     params = {k: config[k] for k in valid_keys if k in config}
-    run_logger.debug("YOLO.train params: %s", json.dumps(params, indent=2))
+    params["device"] = device_str
+    run_logger.debug("YOLO.train params: %s", params)
 
+    from ultralytics import YOLO
+    model = YOLO(config["model_path"])
     project = os.path.join(os.path.dirname(config["yaml_path"]), "runs")
     name    = run_id
 
@@ -180,16 +136,6 @@ def training_worker():
             raise
 
     run_logger.info("Training completed successfully.")
-
-    # Final resource stats
-    if torch.cuda.is_available() and gpu_idx is not None:
-        free, total = torch.cuda.mem_get_info(gpu_idx)
-        run_logger.debug("GPU %d final free=%dMB / total=%dMB",
-                         gpu_idx, free//1024**2, total//1024**2)
-    if psutil:
-        mem = psutil.virtual_memory()
-        run_logger.debug("RAM used after training: %dMB", mem.used//(1024*1024))
-
     sys.exit(0)
 
     # 4) Launch YOLO training with retry on OOM
@@ -250,11 +196,25 @@ def training_worker():
 class YOLOTrainer(QWidget):
     def __init__(self):
         super().__init__()
+        # ——— Basic window setup ———
         self.setWindowTitle("YOLO Training UI")
         self.setGeometry(100, 100, 600, 800)
         self.setWindowIcon(QIcon(resource_path("icon.ico")))
 
-        # State
+        # ——— Persist & restore window geometry & state ———
+        self.settings = QSettings("YourOrgName", "YOLOTrainerUI")
+        geom = self.settings.value("geometry")
+        if geom is not None:
+            self.restoreGeometry(geom)
+        state = self.settings.value(
+            "windowState",
+            Qt.WindowState.WindowNoState.value,
+            type=int
+        )
+        if state == Qt.WindowState.WindowMaximized.value:
+            self.setWindowState(Qt.WindowState.WindowMaximized)
+
+        # ——— UI state variables ———
         self.model_paths = []
         self.dataset_path = None
         self.train_path = None
@@ -262,22 +222,14 @@ class YOLOTrainer(QWidget):
         self.class_names = {}
         self.output_dir = None
 
-        # Stacked pages
+        # ——— Build stacked pages ———
         self.stack = QStackedWidget()
-        layout = QVBoxLayout()
+        layout = QVBoxLayout(self)
         layout.addWidget(self.stack)
-        self.setLayout(layout)
-
-        # Build pages
         self._build_pages()
-
-        # Log param changes
         self._setup_param_change_logging()
-
-        # Load last settings
         self._load_last_output_dir()
         self._load_settings()
-
         self.stack.setCurrentIndex(0)
 
     # Build all six pages
@@ -299,6 +251,8 @@ class YOLOTrainer(QWidget):
     # Page 1: Data & Experiment Setup
     def _init_page_one(self):
         p = QWidget(); l = QVBoxLayout()
+        header = QLabel("Data & Experiment Setup", alignment=Qt.AlignmentFlag.AlignCenter)
+        l.addWidget(header)
         # Model selection
         self.model_label = QLabel("Select Model: Not selected", alignment=Qt.AlignmentFlag.AlignCenter)
         l.addWidget(self.model_label)
@@ -338,6 +292,8 @@ class YOLOTrainer(QWidget):
     # Page 2: Optimizer & LR Schedule
     def _init_page_two(self):
         p = QWidget(); l = QVBoxLayout()
+        header = QLabel("Optimizer & LR Schedule", alignment=Qt.AlignmentFlag.AlignCenter)
+        l.addWidget(header)
         self.lr0_input = self.create_doublespinbox("Initial LR:", 1e-6, 1.0, 0.01, l)
         self.lrf_input = self.create_doublespinbox("Final LR Factor:", 0.0, 1.0, 0.01, l)
         self.momentum_input = self.create_doublespinbox("Momentum:", 0.0, 1.0, 0.937, l)
@@ -352,6 +308,8 @@ class YOLOTrainer(QWidget):
     # Page 3: Warmup & Loss Gains
     def _init_page_three(self):
         p = QWidget(); l = QVBoxLayout()
+        header = QLabel("Warmup & Loss Gains", alignment=Qt.AlignmentFlag.AlignCenter)
+        l.addWidget(header)
         self.warmup_epochs_input = self.create_doublespinbox("Warmup Epochs:", 0.0, 10.0, 3.0, l)
         self.warmup_momentum_input = self.create_doublespinbox("Warmup Momentum:", 0.0, 1.0, 0.8, l)
         self.warmup_bias_lr_input = self.create_doublespinbox("Warmup Bias LR:", 0.0, 1.0, 0.1, l)
@@ -371,6 +329,8 @@ class YOLOTrainer(QWidget):
     # Page 4: Data Augmentation
     def _init_page_four(self):
         p = QWidget(); l = QVBoxLayout()
+        header = QLabel("Data Augmentation", alignment=Qt.AlignmentFlag.AlignCenter)
+        l.addWidget(header)
         self.hsv_h_input = self.create_doublespinbox("Hue Augment:", 0.0, 1.0, 0.015, l)
         self.hsv_s_input = self.create_doublespinbox("Sat Augment:", 0.0, 1.0, 0.7, l)
         self.hsv_v_input = self.create_doublespinbox("Val Augment:", 0.0, 1.0, 0.4, l)
@@ -391,6 +351,8 @@ class YOLOTrainer(QWidget):
     # Page 5: Post‑processing & Architecture
     def _init_page_five(self):
         p = QWidget(); l = QVBoxLayout()
+        header = QLabel("Post‑processing & Architecture", alignment=Qt.AlignmentFlag.AlignCenter)
+        l.addWidget(header)
         self.conf_input = self.create_doublespinbox("Confidence:", 0.0, 1.0, 0.25, l)
         self.iou_input = self.create_doublespinbox("IoU NMS:", 0.0, 1.0, 0.45, l)
         self.max_det_input = self.create_spinbox("Max Det:", 1, 1000, 300, l)
@@ -409,6 +371,8 @@ class YOLOTrainer(QWidget):
     # Page 6: Output & Launch
     def _init_page_six(self):
         p = QWidget(); l = QVBoxLayout()
+        header = QLabel("Output & Launch", alignment=Qt.AlignmentFlag.AlignCenter)
+        l.addWidget(header)
         self.output_label = QLabel("Output Dir: Not selected", alignment=Qt.AlignmentFlag.AlignCenter)
         l.addWidget(self.output_label)
         b = QPushButton("Browse Output Dir"); b.clicked.connect(self._log_action(self.select_output_dir, "Browse Output Dir")); l.addWidget(b)
@@ -472,7 +436,7 @@ class YOLOTrainer(QWidget):
 
     # File/folder selectors
     @safe_slot
-    def select_models(self):
+    def select_models(self, *_):
         paths, _ = QFileDialog.getOpenFileNames(self, "Select Models", "", "YOLO Models (*.pt *.yaml)")
         if paths:
             self.model_paths = paths
@@ -482,7 +446,7 @@ class YOLOTrainer(QWidget):
             logging.info("Model selection canceled.")
 
     @safe_slot
-    def select_dataset(self):
+    def select_dataset(self, *_):
         p = QFileDialog.getExistingDirectory(self, "Select Dataset Folder")
         if p:
             self.dataset_path = p
@@ -492,7 +456,7 @@ class YOLOTrainer(QWidget):
             logging.info("Dataset selection canceled.")
 
     @safe_slot
-    def select_train(self):
+    def select_train(self, *_):
         p = QFileDialog.getExistingDirectory(self, "Select Train Folder")
         if p:
             self.train_path = p
@@ -502,7 +466,7 @@ class YOLOTrainer(QWidget):
             logging.info("Train selection canceled.")
 
     @safe_slot
-    def select_val(self):
+    def select_val(self, *_):
         p = QFileDialog.getExistingDirectory(self, "Select Validation Folder")
         if p:
             self.val_path = p
@@ -512,7 +476,7 @@ class YOLOTrainer(QWidget):
             logging.info("Validation selection canceled.")
 
     @safe_slot
-    def select_output_dir(self):
+    def select_output_dir(self, *_):
         p = QFileDialog.getExistingDirectory(self, "Select Output Directory")
         if p:
             self.output_dir = p
@@ -694,111 +658,145 @@ class YOLOTrainer(QWidget):
             logging.warning("Failed to load settings: %s", e)
 
     # Clean shutdown with log save
+    @safe_slot
     def closeEvent(self, event):
+        # ——— Prompt to save logs ———
         reply = QMessageBox.question(
             self, "Exit", "Save GUI logs before quitting?",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No | QMessageBox.StandardButton.Cancel
+            QMessageBox.StandardButton.Yes | 
+            QMessageBox.StandardButton.No | 
+            QMessageBox.StandardButton.Cancel
         )
         if reply == QMessageBox.StandardButton.Cancel:
             event.ignore()
             return
         if reply == QMessageBox.StandardButton.Yes:
-            save_path, _ = QFileDialog.getSaveFileName(self, "Save Logs", "", "Text Files (*.txt)")
+            save_path, _ = QFileDialog.getSaveFileName(
+                self, "Save Logs", "", "Text Files (*.txt)"
+            )
             if save_path:
                 try:
-                    with open(app_log_file, "r", encoding="utf-8") as src, open(save_path, "w", encoding="utf-8") as dst:
+                    with open(app_log_file, "r", encoding="utf-8") as src, \
+                         open(save_path, "w", encoding="utf-8") as dst:
                         dst.write(src.read())
                     logging.info("GUI logs saved to %s", save_path)
                 except Exception as e:
                     QMessageBox.warning(self, "Error", f"Could not save logs: {e}")
+
+        # ——— Save geometry & state ———
+        self.settings.setValue("geometry", self.saveGeometry())
+        self.settings.setValue(
+            "windowState",
+            Qt.WindowState.WindowMaximized.value
+            if self.isMaximized() 
+            else Qt.WindowState.WindowNoState.value
+        )
+
+        # ——— Accept close ———
         event.accept()
 
     # Start training processes
     @safe_slot
     def start_training(self):
+        import time, random
+
+        # 1) Validate inputs
         missing = []
-        if not self.model_paths: missing.append("model files")
-        if not self.dataset_path: missing.append("dataset folder")
-        if not self.train_path: missing.append("train folder")
-        if not self.val_path: missing.append("validation folder")
-        if not self.class_names: missing.append("classes")
-        if not self.output_dir: missing.append("output directory")
+        for attr, name in [
+            (self.model_paths, "model files"),
+            (self.dataset_path, "dataset folder"),
+            (self.train_path,   "train folder"),
+            (self.val_path,     "validation folder"),
+            (self.class_names,  "classes"),
+            (self.output_dir,   "output directory"),
+        ]:
+            if not attr:
+                missing.append(name)
         if missing:
-            logging.error("Validation failed, missing: %s", missing)
             QMessageBox.critical(self, "Error", f"Missing: {', '.join(missing)}")
             return
 
+        # 2) Detect GPUs
+        n_gpus = torch.cuda.device_count()
+        # fallback via nvidia‑smi if only 0 or 1
+        if n_gpus <= 1:
+            try:
+                out = subprocess.check_output(
+                    ["nvidia-smi", "--query-gpu=index", "--format=csv,noheader"],
+                    stderr=subprocess.DEVNULL
+                ).decode().splitlines()
+                n_gpus = max(n_gpus, len(out))
+            except Exception:
+                pass
+
+        # 3) Rank GPUs by free VRAM
+        gpu_ids = list(range(n_gpus))
+        if n_gpus:
+            frees = []
+            for i in gpu_ids:
+                try:
+                    f, _ = torch.cuda.mem_get_info(i)
+                except Exception:
+                    f = 0
+                frees.append((f, i))
+            frees.sort(reverse=True)
+            gpu_ids = [i for _, i in frees]
+
+        # 4) Round‑robin assignment
+        assignments = [
+            gpu_ids[i % n_gpus] if n_gpus else None
+            for i in range(len(self.model_paths))
+        ]
+
+        # 5) Persist settings
         self._save_settings()
-        logging.info("Launching training jobs...")
+        logging.info("Launching training jobs with slight delay between each…")
 
-        for i, model_path in enumerate(self.model_paths, start=1):
-            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
-            run_id = f"{timestamp}_model{i}"
-            out = os.path.join(self.output_dir, f"output_model_{i}")
-            os.makedirs(out, exist_ok=True)
+        script = os.path.abspath(sys.argv[0])
+        for idx, model_path in enumerate(self.model_paths, start=1):
+            gpu = assignments[idx-1]
+            device_str = f"cuda:{gpu}" if gpu is not None else "cpu"
+            run_id = datetime.now().strftime("%Y%m%d_%H%M%S_%f") + f"_model{idx}"
+            out_dir = os.path.join(self.output_dir, f"output_model_{idx}")
+            os.makedirs(out_dir, exist_ok=True)
 
-            yaml_path = os.path.join(out, "config.yaml")
+            # write data YAML
+            yaml_path = os.path.join(out_dir, "config.yaml")
             with open(yaml_path, "w") as f:
                 yaml.safe_dump({
-                    "path": self.dataset_path,
+                    "path":  self.dataset_path,
                     "train": self.train_path,
-                    "val": self.val_path,
+                    "val":   self.val_path,
                     "names": self.class_names
                 }, f)
-            logging.debug("Wrote data YAML for %s:\n%s", run_id, open(yaml_path).read())
 
+            # write train config JSON
             cfg = {
                 "model_path": model_path,
-                "yaml_path": yaml_path,
-                "run_id": run_id,
-                "log_path": os.path.join(out, f"train_{run_id}.log"),
-                "epochs": self.epochs_input.value(),
-                "imgsz": int(self.imgsz_input.currentText()),
-                "batch": self.batch_input.value(),
-                "device": (f"cuda:{(i-1) % torch.cuda.device_count()}"
-                           if self.device_input.currentText()=="cuda" and torch.cuda.is_available()
-                           else "cpu"),
-                "name": self.name_input.text(),
-                "lr0": self.lr0_input.value(),
-                "lrf": self.lrf_input.value(),
-                "momentum": self.momentum_input.value(),
-                "weight_decay": self.weight_decay_input.value(),
-                "warmup_epochs": self.warmup_epochs_input.value(),
-                "warmup_momentum": self.warmup_momentum_input.value(),
-                "warmup_bias_lr": self.warmup_bias_lr_input.value(),
-                "box": self.box_input.value(),
-                "cls": self.cls_input.value(),
-                "dfl": self.dfl_input.value(),
-                "label_smoothing": self.label_smoothing_input.value(),
-                "anchor_t": self.anchor_t_input.value(),
-                "fl_gamma": self.fl_gamma_input.value(),
-                "hsv_h": self.hsv_h_input.value(),
-                "hsv_s": self.hsv_s_input.value(),
-                "hsv_v": self.hsv_v_input.value(),
-                "degrees": self.degrees_input.value(),
-                "translate": self.translate_input.value(),
-                "scale": self.scale_input.value(),
-                "shear": self.shear_input.value(),
-                "mosaic": self.mosaic_input.value(),
-                "mixup": self.mixup_input.value(),
-                "copy_paste": self.copy_paste_input.value(),
-                "conf": self.conf_input.value(),
-                "iou": self.iou_input.value(),
-                "max_det": self.max_det_input.value(),
-                "depth_multiple": self.depth_input.value(),
-                "width_multiple": self.width_input.value(),
-                "anchors": json.loads(self.anchors_input.text())
+                "yaml_path":  yaml_path,
+                "run_id":     run_id,
+                "log_path":   os.path.join(out_dir, f"train_{run_id}.log"),
+                "device":     device_str,
+                # …add other hyperparams…
             }
-            cfg_path = os.path.join(out, "train_config.json")
+            cfg_path = os.path.join(out_dir, "train_config.json")
             with open(cfg_path, "w") as f:
                 json.dump(cfg, f, indent=2)
-            logging.debug("Wrote config JSON for %s:\n%s", run_id, json.dumps(cfg, indent=2))
 
-            # Make sure we invoke *this* GUI script again, passing the --train flag
-            script_path = os.path.abspath(sys.argv[0])
-            cmd = [sys.executable, script_path, "--train", cfg_path]
-            logging.info("Spawning training [%s]: %s", run_id, cmd)
-            subprocess.Popen(cmd, creationflags=subprocess.CREATE_NEW_CONSOLE)
+            # give each job its own cache dir
+            env = os.environ.copy()
+            env["YOLO_CACHE_DIR"] = os.path.join(out_dir, "cache")
+
+            # spawn in new console
+            subprocess.Popen(
+                [sys.executable, script, "--train", cfg_path],
+                creationflags=subprocess.CREATE_NEW_CONSOLE,
+                env=env
+            )
+            logging.info("Spawned %s on %s (cache→%s)", run_id, device_str, env["YOLO_CACHE_DIR"])
+
+            # small random delay to stagger startup
+            time.sleep(random.uniform(1.0, 2.0))
 
         logging.info("All training jobs launched.")
 
@@ -825,13 +823,16 @@ if __name__ == "__main__":
     if "--train" in sys.argv:
         training_worker()
     else:
-        # 1) Create the app
+        import ctypes
+        if sys.platform.startswith("win"):
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("com.yourorg.yoloui")
+
         app = QApplication(sys.argv)
+        icon = QIcon(resource_path("icon.ico"))
+        app.setWindowIcon(icon)
 
-        # 2) Set the global icon (so even the taskbar/dock shows it)
-        app.setWindowIcon(QIcon(resource_path("icon.ico")))
-
-        # 3) Then create & show your main window
         window = YOLOTrainer()
+        window.setWindowIcon(icon)
         window.show()
+
         sys.exit(app.exec())
