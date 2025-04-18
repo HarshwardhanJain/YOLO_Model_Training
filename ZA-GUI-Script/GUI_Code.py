@@ -38,15 +38,83 @@ def resource_path(relative_path):
 
 # ---- In‑Memory Dataset Stub ----
 class InMemoryDataset(Dataset):
-    def __init__(self, yaml_path):
-        # TODO: load all images/labels into RAM
+    def __init__(self, yaml_path, augment=False):
+        from pathlib import Path
+        from PIL import Image, ImageEnhance
+        import numpy as np
+        import yaml
+        import random
+
+        self.augment = augment  # <- Augmentation toggle!
+
+        # Load dataset structure
+        with open(yaml_path, "r") as f:
+            data_cfg = yaml.safe_load(f)
+
         self.samples = []
+        base_path = Path(data_cfg["path"])
+        train_dir = base_path / data_cfg["train"]
+        label_dir = base_path / "labels" / "train"  # YOLO labels
+        class_names = data_cfg.get("names", {})
+
+        image_files = list(train_dir.glob("*.*"))
+        supported_formats = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
+
+        for img_path in image_files:
+            if img_path.suffix.lower() not in supported_formats:
+                continue
+
+            try:
+                img = Image.open(img_path).convert("RGB")
+                img_np = np.array(img)
+            except Exception as e:
+                print(f"Failed to load image {img_path}: {e}")
+                continue
+
+            label_path = label_dir / (img_path.stem + ".txt")
+            labels = []
+            if label_path.exists():
+                try:
+                    with open(label_path, "r") as f:
+                        for line in f:
+                            labels.append([float(x) for x in line.strip().split()])
+                except Exception as e:
+                    print(f"Failed to load label {label_path}: {e}")
+
+            self.samples.append((img_np, labels))
+
+        print(f"Loaded {len(self.samples)} samples into RAM.")
 
     def __len__(self):
         return len(self.samples)
 
     def __getitem__(self, idx):
-        return self.samples[idx]
+        import numpy as np
+        from PIL import Image, ImageEnhance
+        import random
+
+        img, labels = self.samples[idx]
+
+        if self.augment:
+            img = Image.fromarray(img)
+
+            # Random Horizontal Flip
+            if random.random() < 0.5:
+                img = img.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+
+            # Random Brightness
+            if random.random() < 0.3:
+                enhancer = ImageEnhance.Brightness(img)
+                img = enhancer.enhance(random.uniform(0.7, 1.3))
+
+            # Random Rotation
+            if random.random() < 0.3:
+                angle = random.uniform(-10, 10)
+                img = img.rotate(angle, expand=True)
+
+            img = np.array(img)  # back to numpy array
+
+        return img, labels
 
 # ---------------- GUI Logging Setup ----------------
 base_path = os.path.dirname(sys.executable if getattr(sys, 'frozen', False) else __file__)
@@ -86,10 +154,22 @@ def training_worker():
     from datetime import datetime
     from torch.utils.data import DataLoader
 
-    # load config
+    print(f"Arguments: {sys.argv}")
+    if len(sys.argv) < 3:
+        print("Missing config path argument!")
+        sys.exit(1)
+
     config_path = sys.argv[2]
+    print(f"Trying to open config: {config_path}")
+
+    if not os.path.exists(config_path):
+        print("Config file does not exist!")
+        sys.exit(1)
+
+    # Load config
     with open(config_path, "r") as f:
         config = json.load(f)
+
     run_id = config.get("run_id", datetime.now().strftime("%Y%m%d_%H%M%S_%f"))
     run_logger = logging.getLogger(f"run_{run_id}")
     run_logger.info("Training worker started with config: %s", config_path)
@@ -108,85 +188,82 @@ def training_worker():
     else:
         run_logger.debug("Using CPU")
 
-    # gather parameters
-    valid_keys = {
-        "epochs","imgsz","batch","device","name","workers",
-        "lr0","lrf","momentum","weight_decay",
-        "warmup_epochs","warmup_momentum","warmup_bias_lr",
-        "box","cls","dfl","label_smoothing",
-        "hsv_h","hsv_s","hsv_v","degrees","translate","scale","shear",
-        "mosaic","mixup","copy_paste",
-        "conf","iou","max_det",
-        "cache","pin_memory","persistent_workers","prefetch_factor","in_memory"
-    }
-    params = {k: config[k] for k in valid_keys if k in config}
-    params["device"] = device_str
-    run_logger.debug("YOLO.train params: %s", params)
-
-    # initialize model
+    # Initialize model
     from ultralytics import YOLO
     model = YOLO(config["model_path"])
     project = os.path.join(os.path.dirname(config["yaml_path"]), "runs")
     name = run_id
 
-    # choose between in‑memory vs on‑disk loading
-    if params.get("in_memory"):
-        ds = InMemoryDataset(config["yaml_path"])
-        loader = DataLoader(
-            ds,
-            batch_size=params.get("batch", 1),
-            num_workers=params.get("workers", 1),
-            pin_memory=params.get("pin_memory", False),
-            persistent_workers=params.get("persistent_workers", False),
-            prefetch_factor=params.get("prefetch_factor", 2),
-        )
-        try:
+    # Gather valid YOLO parameters
+    valid_yolo_keys = {
+        "epochs", "imgsz", "batch", "device", "name", "workers",
+        "lr0", "lrf", "momentum", "weight_decay",
+        "warmup_epochs", "warmup_momentum", "warmup_bias_lr",
+        "box", "cls", "dfl", "label_smoothing",
+        "hsv_h", "hsv_s", "hsv_v", "degrees", "translate", "scale", "shear",
+        "mosaic", "mixup", "copy_paste",
+        "conf", "iou", "max_det"
+    }
+    yolo_params = {k: config[k] for k in valid_yolo_keys if k in config}
+    yolo_params["device"] = device_str
+
+    run_logger.debug("YOLO.train params: %s", yolo_params)
+
+    # RAM or Disk loading
+    try:
+        if config.get("in_memory", False):
+            run_logger.info("Using in-memory DataLoader")
+
+            # Create InMemory Dataset + DataLoader
+            dataset = InMemoryDataset(config["yaml_path"], augment=config.get("augment", False))
+            loader = DataLoader(
+                dataset,
+                batch_size=config.get("batch", 1),
+                num_workers=config.get("workers", 1),
+                pin_memory=config.get("pin_memory", False),
+                persistent_workers=config.get("persistent_workers", False),
+                prefetch_factor=config.get("prefetch_factor", 2)
+            )
+
+            # Train using dataloader
             model.train(
                 dataloader=loader,
                 project=project,
                 name=name,
                 exist_ok=True,
                 optimizer="sgd",
-                **{k: v for k, v in params.items() if k not in {"workers", "batch"}}
+                **{k: v for k, v in yolo_params.items() if k not in {"workers", "batch"}}
             )
-        except RuntimeError as e:
-            if "out of memory" in str(e).lower():
-                torch.cuda.empty_cache()
-                loader.batch_size = max(1, params["batch"] // 2)
-                run_logger.warning("OOM—retrying in‑memory with batch_size=%d", loader.batch_size)
-                model.train(
-                    dataloader=loader,
+        else:
+            run_logger.info("Using normal on-disk DataLoader")
+
+            def _do_train(batch_size):
+                yolo_params["batch"] = batch_size
+                return model.train(
+                    data=config["yaml_path"],
                     project=project,
                     name=name,
                     exist_ok=True,
                     optimizer="sgd",
-                    **{k: v for k, v in params.items() if k not in {"workers", "batch"}}
+                    **yolo_params
                 )
-            else:
-                raise
-    else:
-        def _do_train(batch_size):
-            params["batch"] = batch_size
-            return model.train(
-                data=config["yaml_path"],
-                project=project,
-                name=name,
-                exist_ok=True,
-                optimizer="sgd",
-                **params
-            )
-        try:
-            _do_train(params.get("batch", 1))
-        except RuntimeError as e:
-            if "out of memory" in str(e).lower():
-                torch.cuda.empty_cache()
-                new_bs = max(1, params["batch"] // 2)
-                run_logger.warning("OOM—retrying on‑disk with batch_size=%d", new_bs)
-                _do_train(new_bs)
-            else:
-                raise
 
-    # final logging and exit
+            try:
+                _do_train(config.get("batch", 1))
+            except RuntimeError as e:
+                if "out of memory" in str(e).lower():
+                    torch.cuda.empty_cache()
+                    new_bs = max(1, config["batch"] // 2)
+                    run_logger.warning("OOM—retrying on-disk with batch_size=%d", new_bs)
+                    _do_train(new_bs)
+                else:
+                    raise
+
+    except Exception as e:
+        run_logger.error("Training failed: %s", traceback.format_exc())
+        sys.exit(1)
+
+    # Final memory logging
     run_logger.info("Training completed successfully.")
     if torch.cuda.is_available():
         free, total = torch.cuda.mem_get_info()
@@ -195,6 +272,7 @@ def training_worker():
     if psutil:
         mem = psutil.virtual_memory()
         run_logger.debug("RAM used after training: %dMB", mem.used // (1024*1024))
+
     sys.exit(0)
 
 # ---------------- Main GUI Application ----------------
@@ -258,27 +336,44 @@ class YOLOTrainer(QWidget):
         self.stack.setCurrentIndex(idx)
 
     def _init_page_zero(self):
-        p = QWidget(); l = QVBoxLayout()
+        p = QWidget()
+        l = QVBoxLayout()
+
         l.addWidget(QLabel("Advanced Data Loading Options",
                         alignment=Qt.AlignmentFlag.AlignCenter))
 
-        self.cache_checkbox = QCheckBox("Enable Dataset Cache"); l.addWidget(self.cache_checkbox)
-        self.pinmemory_checkbox = QCheckBox("Use Pin Memory"); l.addWidget(self.pinmemory_checkbox)
-        self.persistent_checkbox = QCheckBox("Persistent Workers"); l.addWidget(self.persistent_checkbox)
+        self.cache_checkbox = QCheckBox("Enable Dataset Cache")
+        l.addWidget(self.cache_checkbox)
+
+        self.pinmemory_checkbox = QCheckBox("Use Pin Memory")
+        l.addWidget(self.pinmemory_checkbox)
+
+        self.persistent_checkbox = QCheckBox("Persistent Workers")
+        l.addWidget(self.persistent_checkbox)
 
         pf_h = QHBoxLayout()
         pf_h.addWidget(QLabel("Prefetch Factor:"))
-        self.prefetch_spinbox = QSpinBox(); self.prefetch_spinbox.setRange(1,10)
-        self.prefetch_spinbox.setValue(2); pf_h.addWidget(self.prefetch_spinbox)
+        self.prefetch_spinbox = QSpinBox()
+        self.prefetch_spinbox.setRange(1, 10)
+        self.prefetch_spinbox.setValue(2)
+        pf_h.addWidget(self.prefetch_spinbox)
         l.addLayout(pf_h)
 
         self.inmemory_checkbox = QCheckBox("Use In‑Memory Dataset")
         l.addWidget(self.inmemory_checkbox)
 
+        self.augment_checkbox = QCheckBox("Enable Light Augmentation (RAM Only)")
+        self.augment_checkbox.setChecked(False)  # Default OFF
+        l.addWidget(self.augment_checkbox)
+
         nav = QHBoxLayout()
-        prev = QPushButton("Prev"); prev.clicked.connect(lambda: self.go_to_page(6))
-        nxt  = QPushButton("Next"); nxt.clicked.connect(lambda: self.go_to_page(1))
-        nav.addWidget(prev); nav.addStretch(); nav.addWidget(nxt)
+        prev = QPushButton("Prev")
+        prev.clicked.connect(lambda: self.go_to_page(6))
+        nxt = QPushButton("Next")
+        nxt.clicked.connect(lambda: self.go_to_page(1))
+        nav.addWidget(prev)
+        nav.addStretch()
+        nav.addWidget(nxt)
         l.addLayout(nav)
 
         p.setLayout(l)
@@ -591,6 +686,7 @@ class YOLOTrainer(QWidget):
             "persistent_workers": self.persistent_checkbox.isChecked(),
             "prefetch_factor": self.prefetch_spinbox.value(),
             "in_memory": self.inmemory_checkbox.isChecked(),
+            "augment": self.augment_checkbox.isChecked(),
             "model_paths": self.model_paths,
             "dataset_path": self.dataset_path,
             "train_path": self.train_path,
@@ -651,6 +747,7 @@ class YOLOTrainer(QWidget):
             self.persistent_checkbox.setChecked(s.get("persistent_workers", False))
             self.prefetch_spinbox.setValue(s.get("prefetch_factor", 2))
             self.inmemory_checkbox.setChecked(s.get("in_memory", False))
+            self.augment_checkbox.setChecked(s.get("augment", False))
             
             self.model_paths = s.get("model_paths", [])
             self.dataset_path = s.get("dataset_path")
@@ -717,7 +814,7 @@ class YOLOTrainer(QWidget):
         except Exception as e:
             logging.warning("Failed to load settings: %s", e)
 
-    # Clean shutdown with log save
+        # Clean shutdown with log save
     @safe_slot
     def closeEvent(self, event):
         # ——— Prompt to save logs ———
@@ -737,30 +834,40 @@ class YOLOTrainer(QWidget):
             if save_path:
                 try:
                     with open(app_log_file, "r", encoding="utf-8") as src, \
-                         open(save_path, "w", encoding="utf-8") as dst:
+                        open(save_path, "w", encoding="utf-8") as dst:
                         dst.write(src.read())
                     logging.info("GUI logs saved to %s", save_path)
                 except Exception as e:
                     QMessageBox.warning(self, "Error", f"Could not save logs: {e}")
 
-        # ——— Save geometry & state ———
+        # ——— Terminate training processes if any are still running ———
+        if hasattr(self, "training_processes"):
+            for p in self.training_processes:
+                if p.poll() is None:  # process is still running
+                    logging.info("Terminating training process PID %s", p.pid)
+                    try:
+                        p.terminate()
+                        p.wait(timeout=5)
+                    except Exception as e:
+                        logging.warning("Failed to terminate process PID %s: %s", p.pid, e)
+
+        # ——— Save geometry & window state ———
         self.settings.setValue("geometry", self.saveGeometry())
         self.settings.setValue(
             "windowState",
             Qt.WindowState.WindowMaximized.value
-            if self.isMaximized() 
+            if self.isMaximized()
             else Qt.WindowState.WindowNoState.value
         )
 
         # ——— Accept close ———
         event.accept()
-
-    # Start training processes
+        # Start training processes
     @safe_slot
     def start_training(self):
         import time, random
 
-        # 1) Validate inputs
+        # 1) Validate required inputs
         missing = []
         for attr, name in [
             (self.model_paths, "model files"),
@@ -776,9 +883,8 @@ class YOLOTrainer(QWidget):
             QMessageBox.critical(self, "Error", f"Missing: {', '.join(missing)}")
             return
 
-        # 2) Detect GPUs
+        # 2) Detect available GPUs
         n_gpus = torch.cuda.device_count()
-        # fallback via nvidia‑smi if only 0 or 1
         if n_gpus <= 1:
             try:
                 out = subprocess.check_output(
@@ -792,6 +898,7 @@ class YOLOTrainer(QWidget):
         # 3) Rank GPUs by free VRAM
         gpu_ids = list(range(n_gpus))
         if n_gpus:
+            torch.cuda.empty_cache()  # Clear cache for fresh info
             frees = []
             for i in gpu_ids:
                 try:
@@ -802,25 +909,33 @@ class YOLOTrainer(QWidget):
             frees.sort(reverse=True)
             gpu_ids = [i for _, i in frees]
 
-        # 4) Round‑robin assignment
+        # 4) Round-robin GPU assignment
         assignments = [
             gpu_ids[i % n_gpus] if n_gpus else None
             for i in range(len(self.model_paths))
         ]
 
-        # 5) Persist settings
+        # 5) Save current settings
         self._save_settings()
-        logging.info("Launching training jobs with slight delay between each…")
+        logging.info("Launching training jobs with slight delay between each...")
 
+        # 6) Prepare and launch subprocesses
         script = os.path.abspath(sys.argv[0])
+        self.training_processes = []
+
         for idx, model_path in enumerate(self.model_paths, start=1):
+            # Validate model file
+            if not model_path.endswith(".pt"):
+                logging.warning("Skipping invalid model file: %s", model_path)
+                continue
+
             gpu = assignments[idx-1]
             device_str = f"cuda:{gpu}" if gpu is not None else "cpu"
             run_id = datetime.now().strftime("%Y%m%d_%H%M%S_%f") + f"_model{idx}"
             out_dir = os.path.join(self.output_dir, f"output_model_{idx}")
             os.makedirs(out_dir, exist_ok=True)
 
-            # write data YAML
+            # Write dataset YAML
             yaml_path = os.path.join(out_dir, "config.yaml")
             with open(yaml_path, "w") as f:
                 yaml.safe_dump({
@@ -830,7 +945,7 @@ class YOLOTrainer(QWidget):
                     "names": self.class_names
                 }, f)
 
-            # write train config JSON
+            # Write training configuration JSON
             cfg = {
                 "model_path": model_path,
                 "yaml_path": yaml_path,
@@ -842,29 +957,34 @@ class YOLOTrainer(QWidget):
                 "persistent_workers": self.persistent_checkbox.isChecked(),
                 "prefetch_factor": self.prefetch_spinbox.value(),
                 "in_memory": self.inmemory_checkbox.isChecked(),
+                "augment": self.augment_checkbox.isChecked(),    
             }
             cfg_path = os.path.join(out_dir, "train_config.json")
             with open(cfg_path, "w") as f:
                 json.dump(cfg, f, indent=2)
 
-            # give each job its own cache dir
+            # Set separate cache directory per training job
             env = os.environ.copy()
             env["YOLO_CACHE_DIR"] = os.path.join(out_dir, "cache")
 
-            # spawn in new console
-            subprocess.Popen(
-                [sys.executable, script, "--train", cfg_path],
-                creationflags=subprocess.CREATE_NEW_CONSOLE,
-                env=env
-            )
-            logging.info("Spawned %s on %s (cache→%s)", run_id, device_str, env["YOLO_CACHE_DIR"])
-
-            # small random delay to stagger startup
+            # Spawn training process
+            try:
+                p = subprocess.Popen(
+                    [sys.executable, script, "--train", cfg_path],
+                    creationflags=subprocess.CREATE_NEW_CONSOLE,
+                    env=env
+                )
+                self.training_processes.append(p)
+                logging.info("Spawned training: %s on %s (cache → %s)", run_id, device_str, env["YOLO_CACHE_DIR"])
+            except Exception as e:
+                logging.error("Failed to launch training job %s: %s", model_path, e)
+            
+            # Random slight delay to stagger startups
             time.sleep(random.uniform(1.0, 2.0))
 
         logging.info("All training jobs launched.")
-
-    # Helper widgets
+    
+        # Helper widgets
     def create_spinbox(self, label, mn, mx, val, parent):
         h = QHBoxLayout(); h.addWidget(QLabel(label))
         sb = QSpinBox(); sb.setRange(mn, mx); sb.setValue(val); h.addWidget(sb)
