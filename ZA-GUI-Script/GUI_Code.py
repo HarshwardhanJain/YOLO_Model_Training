@@ -8,6 +8,8 @@ import subprocess
 import torch
 import traceback
 from datetime import datetime
+from torch.utils.data import Dataset, DataLoader
+from PyQt6.QtWidgets import QCheckBox
 
 # Optional: for CPU/RAM stats
 try:
@@ -33,6 +35,18 @@ def resource_path(relative_path):
     except AttributeError:
         base_path = os.path.dirname(__file__)
     return os.path.join(base_path, relative_path)
+
+# ---- In‑Memory Dataset Stub ----
+class InMemoryDataset(Dataset):
+    def __init__(self, yaml_path):
+        # TODO: load all images/labels into RAM
+        self.samples = []
+
+    def __len__(self):
+        return len(self.samples)
+
+    def __getitem__(self, idx):
+        return self.samples[idx]
 
 # ---------------- GUI Logging Setup ----------------
 base_path = os.path.dirname(sys.executable if getattr(sys, 'frozen', False) else __file__)
@@ -68,19 +82,19 @@ def safe_slot(fn):
 
 # ---------------- Training Worker ----------------
 def training_worker():
-    import json, logging, logging.handlers, sys, torch, traceback
+    import json, logging, sys, torch, traceback
     from datetime import datetime
-    # set up run_logger exactly as before…
+    from torch.utils.data import DataLoader
+
+    # load config
     config_path = sys.argv[2]
     with open(config_path, "r") as f:
         config = json.load(f)
     run_id = config.get("run_id", datetime.now().strftime("%Y%m%d_%H%M%S_%f"))
-    # … (set up a rotating file handler on config["log_path"], etc.)
     run_logger = logging.getLogger(f"run_{run_id}")
-    # assume run_logger configured…
     run_logger.info("Training worker started with config: %s", config_path)
 
-    # GPU setup from GUI‐assigned device
+    # GPU setup
     device_str = config.get("device", "cpu")
     if device_str.startswith("cuda") and torch.cuda.is_available():
         try:
@@ -94,7 +108,7 @@ def training_worker():
     else:
         run_logger.debug("Using CPU")
 
-    # only include valid YOLO args
+    # gather parameters
     valid_keys = {
         "epochs","imgsz","batch","device","name","workers",
         "lr0","lrf","momentum","weight_decay",
@@ -102,94 +116,85 @@ def training_worker():
         "box","cls","dfl","label_smoothing",
         "hsv_h","hsv_s","hsv_v","degrees","translate","scale","shear",
         "mosaic","mixup","copy_paste",
-        "conf","iou","max_det"
+        "conf","iou","max_det",
+        "cache","pin_memory","persistent_workers","prefetch_factor","in_memory"
     }
     params = {k: config[k] for k in valid_keys if k in config}
     params["device"] = device_str
     run_logger.debug("YOLO.train params: %s", params)
 
+    # initialize model
     from ultralytics import YOLO
     model = YOLO(config["model_path"])
     project = os.path.join(os.path.dirname(config["yaml_path"]), "runs")
-    name    = run_id
+    name = run_id
 
-    def _do_train(batch_size):
-        params["batch"] = batch_size
-        return model.train(
-            data=config["yaml_path"],
-            project=project,
-            name=name,
-            exist_ok=True,
-            optimizer="sgd",
-            **params
+    # choose between in‑memory vs on‑disk loading
+    if params.get("in_memory"):
+        ds = InMemoryDataset(config["yaml_path"])
+        loader = DataLoader(
+            ds,
+            batch_size=params.get("batch", 1),
+            num_workers=params.get("workers", 1),
+            pin_memory=params.get("pin_memory", False),
+            persistent_workers=params.get("persistent_workers", False),
+            prefetch_factor=params.get("prefetch_factor", 2),
         )
+        try:
+            model.train(
+                dataloader=loader,
+                project=project,
+                name=name,
+                exist_ok=True,
+                optimizer="sgd",
+                **{k: v for k, v in params.items() if k not in {"workers", "batch"}}
+            )
+        except RuntimeError as e:
+            if "out of memory" in str(e).lower():
+                torch.cuda.empty_cache()
+                loader.batch_size = max(1, params["batch"] // 2)
+                run_logger.warning("OOM—retrying in‑memory with batch_size=%d", loader.batch_size)
+                model.train(
+                    dataloader=loader,
+                    project=project,
+                    name=name,
+                    exist_ok=True,
+                    optimizer="sgd",
+                    **{k: v for k, v in params.items() if k not in {"workers", "batch"}}
+                )
+            else:
+                raise
+    else:
+        def _do_train(batch_size):
+            params["batch"] = batch_size
+            return model.train(
+                data=config["yaml_path"],
+                project=project,
+                name=name,
+                exist_ok=True,
+                optimizer="sgd",
+                **params
+            )
+        try:
+            _do_train(params.get("batch", 1))
+        except RuntimeError as e:
+            if "out of memory" in str(e).lower():
+                torch.cuda.empty_cache()
+                new_bs = max(1, params["batch"] // 2)
+                run_logger.warning("OOM—retrying on‑disk with batch_size=%d", new_bs)
+                _do_train(new_bs)
+            else:
+                raise
 
-    try:
-        _do_train(params.get("batch", 1))
-    except RuntimeError as e:
-        if "out of memory" in str(e).lower():
-            torch.cuda.empty_cache()
-            new_bs = max(1, params["batch"] // 2)
-            run_logger.warning("OOM—retrying with batch_size=%d", new_bs)
-            _do_train(new_bs)
-        else:
-            raise
-
+    # final logging and exit
     run_logger.info("Training completed successfully.")
-    sys.exit(0)
-
-    # 4) Launch YOLO training with retry on OOM
-    from ultralytics import YOLO
-    model = YOLO(config["model_path"])
-    valid_keys = {
-        "epochs","imgsz","batch","device","name","workers",
-        "lr0","lrf","momentum","weight_decay",
-        "warmup_epochs","warmup_momentum","warmup_bias_lr",
-        "box","cls","dfl","label_smoothing",
-        "hsv_h","hsv_s","hsv_v","degrees","translate","scale","shear",
-        "mosaic","mixup","copy_paste",
-        "conf","iou","max_det"
-    }
-    params = {k: config[k] for k in valid_keys if k in config}
-
-    run_logger.debug("YOLO.train params: %s", json.dumps(params, indent=2))
-    project = os.path.join(os.path.dirname(config["yaml_path"]), "runs")
-    name    = run_id
-
-    def _do_train(batch_size):
-        params["batch"] = batch_size
-        return model.train(
-            data=config["yaml_path"],
-            project=project,
-            name=name,
-            exist_ok=True,
-            optimizer="sgd",
-            **params
-        )
-
-    try:
-        _do_train(params.get("batch", 1))
-    except RuntimeError as e:
-        if "out of memory" in str(e).lower():
-            # retry once at half batch size
-            torch.cuda.empty_cache()
-            new_bs = max(1, params["batch"] // 2)
-            run_logger.warning("OOM—retrying with batch_size=%d", new_bs)
-            _do_train(new_bs)
-        else:
-            raise
-
-    run_logger.info("Training completed successfully.")
-
-    # Final resource stats
     if torch.cuda.is_available():
         free, total = torch.cuda.mem_get_info()
         run_logger.debug("GPU memory after train free=%dMB / total=%dMB",
-                         free//1024**2, total//1024**2)
+                         free // 1024**2, total // 1024**2)
     if psutil:
         mem = psutil.virtual_memory()
-        run_logger.debug("RAM used after training: %dMB", mem.used//(1024*1024))
-
+        run_logger.debug("RAM used after training: %dMB", mem.used // (1024*1024))
     sys.exit(0)
 
 # ---------------- Main GUI Application ----------------
@@ -233,10 +238,11 @@ class YOLOTrainer(QWidget):
         self._setup_param_change_logging()
         self._load_last_output_dir()
         self._load_settings()
-        self.stack.setCurrentIndex(0)
+        self.stack.setCurrentIndex(1)
 
     # Build all six pages
     def _build_pages(self):
+        self._init_page_zero()
         self._init_page_one()
         self._init_page_two()
         self._init_page_three()
@@ -251,15 +257,44 @@ class YOLOTrainer(QWidget):
         logging.debug("Navigate: %d -> %d", prev, idx)
         self.stack.setCurrentIndex(idx)
 
+    def _init_page_zero(self):
+        p = QWidget(); l = QVBoxLayout()
+        l.addWidget(QLabel("Advanced Data Loading Options",
+                        alignment=Qt.AlignmentFlag.AlignCenter))
+
+        self.cache_checkbox = QCheckBox("Enable Dataset Cache"); l.addWidget(self.cache_checkbox)
+        self.pinmemory_checkbox = QCheckBox("Use Pin Memory"); l.addWidget(self.pinmemory_checkbox)
+        self.persistent_checkbox = QCheckBox("Persistent Workers"); l.addWidget(self.persistent_checkbox)
+
+        pf_h = QHBoxLayout()
+        pf_h.addWidget(QLabel("Prefetch Factor:"))
+        self.prefetch_spinbox = QSpinBox(); self.prefetch_spinbox.setRange(1,10)
+        self.prefetch_spinbox.setValue(2); pf_h.addWidget(self.prefetch_spinbox)
+        l.addLayout(pf_h)
+
+        self.inmemory_checkbox = QCheckBox("Use In‑Memory Dataset")
+        l.addWidget(self.inmemory_checkbox)
+
+        nav = QHBoxLayout()
+        prev = QPushButton("Prev"); prev.clicked.connect(lambda: self.go_to_page(6))
+        nxt  = QPushButton("Next"); nxt.clicked.connect(lambda: self.go_to_page(1))
+        nav.addWidget(prev); nav.addStretch(); nav.addWidget(nxt)
+        l.addLayout(nav)
+
+        p.setLayout(l)
+        self.stack.insertWidget(0, p)
+
     # Page 1: Data & Experiment Setup
     def _init_page_one(self):
         p = QWidget(); l = QVBoxLayout()
         header = QLabel("Data & Experiment Setup", alignment=Qt.AlignmentFlag.AlignCenter)
         l.addWidget(header)
+        
         # Model selection
         self.model_label = QLabel("Select Model: Not selected", alignment=Qt.AlignmentFlag.AlignCenter)
         l.addWidget(self.model_label)
         b = QPushButton("Browse Models"); b.clicked.connect(self._log_action(self.select_models, "Browse Models")); l.addWidget(b)
+        
         # Dataset/train/val
         for attr, text, handler in [
             ("dataset_path", "Select Dataset", self.select_dataset),
@@ -270,6 +305,7 @@ class YOLOTrainer(QWidget):
             setattr(self, f"{attr}_label", lbl)
             l.addWidget(lbl)
             btn = QPushButton(text); btn.clicked.connect(self._log_action(handler, text)); l.addWidget(btn)
+        
         # Classes
         l.addWidget(QLabel("Classes:"))
         self.class_list = QListWidget(); l.addWidget(self.class_list)
@@ -278,6 +314,7 @@ class YOLOTrainer(QWidget):
         b = QPushButton("Add Class"); b.clicked.connect(self._log_action(self.add_class, "Add Class")); h.addWidget(b)
         b = QPushButton("Remove Class"); b.clicked.connect(self._log_action(self.remove_class, "Remove Class")); h.addWidget(b)
         l.addLayout(h)
+        
         # Basic settings
         self.epochs_input = self.create_spinbox("Epochs:", 1, 999, 300, l)
         self.imgsz_input = self.create_combobox("Image Size:", ["320","416","512","640","1280"], 3, l)
@@ -286,9 +323,12 @@ class YOLOTrainer(QWidget):
         self.workers_input = self.create_spinbox("Workers:", 1, 999, 8, l)
         hname = QHBoxLayout(); hname.addWidget(QLabel("Experiment Name:"))
         self.name_input = QLineEdit("exp"); hname.addWidget(self.name_input); l.addLayout(hname)
-        # Nav
-        nav = QHBoxLayout(); nav.addStretch()
-        bnav = QPushButton("Next"); bnav.clicked.connect(lambda: self.go_to_page(1)); nav.addWidget(bnav)
+        
+        # Navigation buttons
+        nav = QHBoxLayout()
+        bprev = QPushButton("Prev"); bprev.clicked.connect(lambda: self.go_to_page(0)); nav.addWidget(bprev)
+        nav.addStretch()
+        bnav  = QPushButton("Next"); bnav .clicked.connect(lambda: self.go_to_page(2)); nav.addWidget(bnav)
         l.addLayout(nav)
         p.setLayout(l); self.stack.addWidget(p)
 
@@ -302,9 +342,9 @@ class YOLOTrainer(QWidget):
         self.momentum_input = self.create_doublespinbox("Momentum:", 0.0, 1.0, 0.937, l)
         self.weight_decay_input = self.create_doublespinbox("Weight Decay:", 0.0, 1.0, 0.0005, l)
         nav = QHBoxLayout()
-        b = QPushButton("Prev"); b.clicked.connect(lambda: self.go_to_page(0)); nav.addWidget(b)
+        b = QPushButton("Prev"); b.clicked.connect(lambda: self.go_to_page(1)); nav.addWidget(b)
         nav.addStretch()
-        b = QPushButton("Next"); b.clicked.connect(lambda: self.go_to_page(2)); nav.addWidget(b)
+        b = QPushButton("Next"); b.clicked.connect(lambda: self.go_to_page(3)); nav.addWidget(b)
         l.addLayout(nav)
         p.setLayout(l); self.stack.addWidget(p)
 
@@ -323,9 +363,9 @@ class YOLOTrainer(QWidget):
         self.anchor_t_input = self.create_doublespinbox("Anchor Threshold:", 0.0, 10.0, 4.0, l)
         self.fl_gamma_input = self.create_doublespinbox("Focal Loss Gamma:", 0.0, 5.0, 0.0, l)
         nav = QHBoxLayout()
-        b = QPushButton("Prev"); b.clicked.connect(lambda: self.go_to_page(1)); nav.addWidget(b)
+        b = QPushButton("Prev"); b.clicked.connect(lambda: self.go_to_page(2)); nav.addWidget(b)
         nav.addStretch()
-        b = QPushButton("Next"); b.clicked.connect(lambda: self.go_to_page(3)); nav.addWidget(b)
+        b = QPushButton("Next"); b.clicked.connect(lambda: self.go_to_page(4)); nav.addWidget(b)
         l.addLayout(nav)
         p.setLayout(l); self.stack.addWidget(p)
 
@@ -345,9 +385,9 @@ class YOLOTrainer(QWidget):
         self.mixup_input = self.create_doublespinbox("Mixup:", 0.0, 1.0, 0.0, l)
         self.copy_paste_input = self.create_doublespinbox("CopyPaste:", 0.0, 1.0, 0.0, l)
         nav = QHBoxLayout()
-        b = QPushButton("Prev"); b.clicked.connect(lambda: self.go_to_page(2)); nav.addWidget(b)
+        b = QPushButton("Prev"); b.clicked.connect(lambda: self.go_to_page(3)); nav.addWidget(b)
         nav.addStretch()
-        b = QPushButton("Next"); b.clicked.connect(lambda: self.go_to_page(4)); nav.addWidget(b)
+        b = QPushButton("Next"); b.clicked.connect(lambda: self.go_to_page(5)); nav.addWidget(b)
         l.addLayout(nav)
         p.setLayout(l); self.stack.addWidget(p)
 
@@ -365,9 +405,9 @@ class YOLOTrainer(QWidget):
         self.anchors_input = QLineEdit("[[12,16,19,36,40,28],[36,75,76,55,72,146],[142,110,192,243,459,401]]")
         h.addWidget(self.anchors_input); l.addLayout(h)
         nav = QHBoxLayout()
-        b = QPushButton("Prev"); b.clicked.connect(lambda: self.go_to_page(3)); nav.addWidget(b)
+        b = QPushButton("Prev"); b.clicked.connect(lambda: self.go_to_page(4)); nav.addWidget(b)
         nav.addStretch()
-        b = QPushButton("Next"); b.clicked.connect(lambda: self.go_to_page(5)); nav.addWidget(b)
+        b = QPushButton("Next"); b.clicked.connect(lambda: self.go_to_page(6)); nav.addWidget(b)
         l.addLayout(nav)
         p.setLayout(l); self.stack.addWidget(p)
 
@@ -380,7 +420,7 @@ class YOLOTrainer(QWidget):
         l.addWidget(self.output_label)
         b = QPushButton("Browse Output Dir"); b.clicked.connect(self._log_action(self.select_output_dir, "Browse Output Dir")); l.addWidget(b)
         b = QPushButton("Start Training"); b.clicked.connect(self._log_action(self.start_training, "Start Training")); l.addWidget(b)
-        b = QPushButton("Prev"); b.clicked.connect(lambda: self.go_to_page(4)); l.addWidget(b)
+        b = QPushButton("Prev"); b.clicked.connect(lambda: self.go_to_page(5)); l.addWidget(b)
         p.setLayout(l); self.stack.addWidget(p)
 
     # Helper to log actions (ignore any signal args)
@@ -393,6 +433,11 @@ class YOLOTrainer(QWidget):
     # Parameter-change logging
     def _setup_param_change_logging(self):
         mapping = {
+            "cache": self.cache_checkbox,
+            "pin_memory": self.pinmemory_checkbox,
+            "persistent_workers": self.persistent_checkbox,
+            "prefetch_factor": self.prefetch_spinbox,
+            "in_memory": self.inmemory_checkbox,
             "epochs": self.epochs_input,
             "imgsz": self.imgsz_input,
             "batch": self.batch_input,
@@ -541,6 +586,11 @@ class YOLOTrainer(QWidget):
             return
         os.makedirs(self.output_dir, exist_ok=True)
         settings = {
+            "cache": self.cache_checkbox.isChecked(),
+            "pin_memory": self.pinmemory_checkbox.isChecked(),
+            "persistent_workers": self.persistent_checkbox.isChecked(),
+            "prefetch_factor": self.prefetch_spinbox.value(),
+            "in_memory": self.inmemory_checkbox.isChecked(),
             "model_paths": self.model_paths,
             "dataset_path": self.dataset_path,
             "train_path": self.train_path,
@@ -595,6 +645,13 @@ class YOLOTrainer(QWidget):
                 return
             s = json.load(open(path))
             # Populate all fields
+            
+            self.cache_checkbox.setChecked(s.get("cache", False))
+            self.pinmemory_checkbox.setChecked(s.get("pin_memory", False))
+            self.persistent_checkbox.setChecked(s.get("persistent_workers", False))
+            self.prefetch_spinbox.setValue(s.get("prefetch_factor", 2))
+            self.inmemory_checkbox.setChecked(s.get("in_memory", False))
+            
             self.model_paths = s.get("model_paths", [])
             self.dataset_path = s.get("dataset_path")
             self.train_path = s.get("train_path")
@@ -776,11 +833,15 @@ class YOLOTrainer(QWidget):
             # write train config JSON
             cfg = {
                 "model_path": model_path,
-                "yaml_path":  yaml_path,
-                "run_id":     run_id,
-                "log_path":   os.path.join(out_dir, f"train_{run_id}.log"),
-                "device":     device_str,
-                # …add other hyperparams…
+                "yaml_path": yaml_path,
+                "run_id": run_id,
+                "log_path": os.path.join(out_dir, f"train_{run_id}.log"),
+                "device": device_str,
+                "cache": self.cache_checkbox.isChecked(),
+                "pin_memory": self.pinmemory_checkbox.isChecked(),
+                "persistent_workers": self.persistent_checkbox.isChecked(),
+                "prefetch_factor": self.prefetch_spinbox.value(),
+                "in_memory": self.inmemory_checkbox.isChecked(),
             }
             cfg_path = os.path.join(out_dir, "train_config.json")
             with open(cfg_path, "w") as f:
