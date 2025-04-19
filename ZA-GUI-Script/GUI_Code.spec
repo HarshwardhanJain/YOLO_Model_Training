@@ -7,7 +7,8 @@ datas = []
 binaries = []
 hiddenimports = [
     'jaraco.text', 'jaraco.functools', 'ultralytics', 
-    'torch._C', 'multiprocessing.spawn', 'PyQt6.sip', 'appdirs'
+    'torch._C', 'multiprocessing.spawn', 'PyQt6.sip', 'appdirs',
+    'psutil'
 ]
 
 # === Metadata dependencies ===
@@ -20,6 +21,7 @@ datas += copy_metadata('appdirs')
 datas += copy_metadata('setuptools')
 datas += copy_metadata('wheel')
 datas += copy_metadata('PyQt6')
+datas += copy_metadata('psutil')
 datas += [('icon.ico', 'icon.ico')]
 
 # === Submodules ===
