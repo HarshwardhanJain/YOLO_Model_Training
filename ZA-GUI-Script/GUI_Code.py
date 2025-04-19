@@ -150,51 +150,83 @@ def safe_slot(fn):
 
 # ---------------- Training Worker ----------------
 def training_worker():
-    import json, logging, sys, torch, traceback
+    import os, sys, json, logging, torch, traceback
     from datetime import datetime
     from torch.utils.data import DataLoader
 
-    print(f"Arguments: {sys.argv}")
-    if len(sys.argv) < 3:
-        print("Missing config path argument!")
+    # Step 1: Parse arguments safely
+    print(f"[Worker] Arguments received: {sys.argv}")
+
+    if "--train" not in sys.argv:
+        print("Missing '--train' argument! Usage: GUI_Code.exe --train CONFIG_PATH.json")
         sys.exit(1)
 
-    config_path = sys.argv[2]
-    print(f"Trying to open config: {config_path}")
-
-    if not os.path.exists(config_path):
-        print("Config file does not exist!")
+    try:
+        config_index = sys.argv.index("--train") + 1
+        config_path = sys.argv[config_index]
+    except (ValueError, IndexError):
+        print("Error: No config path provided after '--train'.")
         sys.exit(1)
 
-    # Load config
-    with open(config_path, "r") as f:
-        config = json.load(f)
+    if not os.path.isfile(config_path):
+        print(f"Error: Config file not found: {config_path}")
+        sys.exit(1)
+
+    print(f"[Worker] Loading training config: {config_path}")
+
+    # Step 2: Load configuration JSON
+    try:
+        with open(config_path, "r") as f:
+            config = json.load(f)
+    except Exception as e:
+        print(f"Failed to load JSON config: {e}")
+        sys.exit(1)
 
     run_id = config.get("run_id", datetime.now().strftime("%Y%m%d_%H%M%S_%f"))
-    run_logger = logging.getLogger(f"run_{run_id}")
-    run_logger.info("Training worker started with config: %s", config_path)
+    output_dir = os.path.dirname(config_path)
 
-    # GPU setup
+    # Step 3: Setup logging to worker.log inside output directory
+    os.makedirs(output_dir, exist_ok=True)
+    worker_log_path = os.path.join(output_dir, f"worker_{run_id}.log")
+
+    logging.basicConfig(
+        level=logging.DEBUG,
+        format="%(asctime)s.%(msecs)03d [Worker] [%(levelname)s] %(message)s",
+        datefmt="%Y-%m-%d %H:%M:%S",
+        handlers=[
+            logging.FileHandler(worker_log_path, mode="w", encoding="utf-8"),
+            logging.StreamHandler(sys.stdout)  # Also show in console
+        ]
+    )
+
+    logging.info("Worker started with config: %s", config_path)
+
+    # Step 4: Setup device (GPU / CPU)
     device_str = config.get("device", "cpu")
     if device_str.startswith("cuda") and torch.cuda.is_available():
         try:
             gpu_idx = int(device_str.split(":", 1)[1])
             torch.cuda.set_device(gpu_idx)
             free, total = torch.cuda.mem_get_info(gpu_idx)
-            run_logger.debug("Using GPU %d (free=%dMB)", gpu_idx, free // 1024**2)
-        except Exception:
-            run_logger.warning("Failed to set CUDA device %s, falling back to CPU", device_str)
+            logging.info("Using GPU %d (free %dMB)", gpu_idx, free // 1024**2)
+        except Exception as e:
+            logging.warning("Failed to set CUDA device '%s', fallback to CPU. Error: %s", device_str, e)
             device_str = "cpu"
     else:
-        run_logger.debug("Using CPU")
+        logging.info("Using CPU")
 
-    # Initialize model
-    from ultralytics import YOLO
-    model = YOLO(config["model_path"])
+    # Step 5: Initialize YOLO model
+    try:
+        from ultralytics import YOLO
+        model = YOLO(config["model_path"])
+    except Exception as e:
+        logging.error("Failed to load YOLO model: %s", e)
+        sys.exit(1)
+
     project = os.path.join(os.path.dirname(config["yaml_path"]), "runs")
     name = run_id
 
-    # Gather valid YOLO parameters
+    # Step 6: Gather valid YOLO parameters
     valid_yolo_keys = {
         "epochs", "imgsz", "batch", "device", "name", "workers",
         "lr0", "lrf", "momentum", "weight_decay",
@@ -207,14 +239,14 @@ def training_worker():
     yolo_params = {k: config[k] for k in valid_yolo_keys if k in config}
     yolo_params["device"] = device_str
 
-    run_logger.debug("YOLO.train params: %s", yolo_params)
+    logging.debug("YOLO training parameters: %s", yolo_params)
 
-    # RAM or Disk loading
+    # Step 7: Launch training
     try:
         if config.get("in_memory", False):
-            run_logger.info("Using in-memory DataLoader")
+            logging.info("Using in-memory dataset for training.")
 
-            # Create InMemory Dataset + DataLoader
+            # Create custom Dataset and DataLoader
             dataset = InMemoryDataset(config["yaml_path"], augment=config.get("augment", False))
             loader = DataLoader(
                 dataset,
@@ -225,7 +257,7 @@ def training_worker():
                 prefetch_factor=config.get("prefetch_factor", 2)
             )
 
-            # Train using dataloader
+            # Start training
             model.train(
                 dataloader=loader,
                 project=project,
@@ -235,7 +267,7 @@ def training_worker():
                 **{k: v for k, v in yolo_params.items() if k not in {"workers", "batch"}}
             )
         else:
-            run_logger.info("Using normal on-disk DataLoader")
+            logging.info("Using on-disk dataloader (from yaml).")
 
             def _do_train(batch_size):
                 yolo_params["batch"] = batch_size
@@ -252,26 +284,27 @@ def training_worker():
                 _do_train(config.get("batch", 1))
             except RuntimeError as e:
                 if "out of memory" in str(e).lower():
+                    logging.warning("OOM error detected. Reducing batch size and retrying...")
                     torch.cuda.empty_cache()
                     new_bs = max(1, config["batch"] // 2)
-                    run_logger.warning("OOM—retrying on-disk with batch_size=%d", new_bs)
                     _do_train(new_bs)
                 else:
                     raise
 
-    except Exception as e:
-        run_logger.error("Training failed: %s", traceback.format_exc())
+    except Exception:
+        logging.error("Training failed:\n%s", traceback.format_exc())
         sys.exit(1)
 
-    # Final memory logging
-    run_logger.info("Training completed successfully.")
+    # Step 8: Final resource report
+    logging.info("Training completed successfully.")
+
     if torch.cuda.is_available():
         free, total = torch.cuda.mem_get_info()
-        run_logger.debug("GPU memory after train free=%dMB / total=%dMB",
-                         free // 1024**2, total // 1024**2)
+        logging.info("GPU memory after training: free %dMB / total %dMB", free // 1024**2, total // 1024**2)
+
     if psutil:
         mem = psutil.virtual_memory()
-        run_logger.debug("RAM used after training: %dMB", mem.used // (1024*1024))
+        logging.info("RAM used after training: %dMB", mem.used // (1024 * 1024))
 
     sys.exit(0)
 
@@ -872,10 +905,10 @@ class YOLOTrainer(QWidget):
         for attr, name in [
             (self.model_paths, "model files"),
             (self.dataset_path, "dataset folder"),
-            (self.train_path,   "train folder"),
-            (self.val_path,     "validation folder"),
-            (self.class_names,  "classes"),
-            (self.output_dir,   "output directory"),
+            (self.train_path, "train folder"),
+            (self.val_path, "validation folder"),
+            (self.class_names, "classes"),
+            (self.output_dir, "output directory"),
         ]:
             if not attr:
                 missing.append(name)
@@ -883,22 +916,22 @@ class YOLOTrainer(QWidget):
             QMessageBox.critical(self, "Error", f"Missing: {', '.join(missing)}")
             return
 
-        # 2) Detect available GPUs
-        n_gpus = torch.cuda.device_count()
-        if n_gpus <= 1:
-            try:
+        # 2) Detect available GPUs (fallback to CPU if not found)
+        try:
+            n_gpus = torch.cuda.device_count()
+            if n_gpus <= 1:
                 out = subprocess.check_output(
                     ["nvidia-smi", "--query-gpu=index", "--format=csv,noheader"],
                     stderr=subprocess.DEVNULL
                 ).decode().splitlines()
                 n_gpus = max(n_gpus, len(out))
-            except Exception:
-                pass
+        except Exception:
+            n_gpus = 0
 
         # 3) Rank GPUs by free VRAM
         gpu_ids = list(range(n_gpus))
         if n_gpus:
-            torch.cuda.empty_cache()  # Clear cache for fresh info
+            torch.cuda.empty_cache()
             frees = []
             for i in gpu_ids:
                 try:
@@ -909,7 +942,7 @@ class YOLOTrainer(QWidget):
             frees.sort(reverse=True)
             gpu_ids = [i for _, i in frees]
 
-        # 4) Round-robin GPU assignment
+        # 4) GPU assignment (round-robin)
         assignments = [
             gpu_ids[i % n_gpus] if n_gpus else None
             for i in range(len(self.model_paths))
@@ -919,33 +952,37 @@ class YOLOTrainer(QWidget):
         self._save_settings()
         logging.info("Launching training jobs with slight delay between each...")
 
-        # 6) Prepare and launch subprocesses
-        script = os.path.abspath(sys.argv[0])
+        # 6) Get current script path
+        if getattr(sys, 'frozen', False):
+            script = os.path.join(sys._MEIPASS, 'GUI_Code.exe')
+        else:
+            script = os.path.abspath(sys.argv[0])
+
         self.training_processes = []
 
+        # 7) Launch training subprocesses
         for idx, model_path in enumerate(self.model_paths, start=1):
-            # Validate model file
             if not model_path.endswith(".pt"):
                 logging.warning("Skipping invalid model file: %s", model_path)
                 continue
 
-            gpu = assignments[idx-1]
+            gpu = assignments[idx - 1]
             device_str = f"cuda:{gpu}" if gpu is not None else "cpu"
             run_id = datetime.now().strftime("%Y%m%d_%H%M%S_%f") + f"_model{idx}"
             out_dir = os.path.join(self.output_dir, f"output_model_{idx}")
             os.makedirs(out_dir, exist_ok=True)
 
-            # Write dataset YAML
+            # Create dataset YAML
             yaml_path = os.path.join(out_dir, "config.yaml")
             with open(yaml_path, "w") as f:
                 yaml.safe_dump({
-                    "path":  self.dataset_path,
+                    "path": self.dataset_path,
                     "train": self.train_path,
-                    "val":   self.val_path,
+                    "val": self.val_path,
                     "names": self.class_names
                 }, f)
 
-            # Write training configuration JSON
+            # Create config JSON
             cfg = {
                 "model_path": model_path,
                 "yaml_path": yaml_path,
@@ -957,30 +994,30 @@ class YOLOTrainer(QWidget):
                 "persistent_workers": self.persistent_checkbox.isChecked(),
                 "prefetch_factor": self.prefetch_spinbox.value(),
                 "in_memory": self.inmemory_checkbox.isChecked(),
-                "augment": self.augment_checkbox.isChecked(),    
+                "augment": self.augment_checkbox.isChecked(),
             }
             cfg_path = os.path.join(out_dir, "train_config.json")
             with open(cfg_path, "w") as f:
                 json.dump(cfg, f, indent=2)
 
-            # Set separate cache directory per training job
             env = os.environ.copy()
             env["YOLO_CACHE_DIR"] = os.path.join(out_dir, "cache")
 
-            # Spawn training process
+            # Now spawn process
+            cmd = [sys.executable, script, "--train", cfg_path]
             try:
                 p = subprocess.Popen(
-                    [sys.executable, script, "--train", cfg_path],
+                    cmd,
                     creationflags=subprocess.CREATE_NEW_CONSOLE,
                     env=env
                 )
                 self.training_processes.append(p)
-                logging.info("Spawned training: %s on %s (cache → %s)", run_id, device_str, env["YOLO_CACHE_DIR"])
+                logging.info("Started training process: %s [device %s]", run_id, device_str)
             except Exception as e:
-                logging.error("Failed to launch training job %s: %s", model_path, e)
-            
-            # Random slight delay to stagger startups
-            time.sleep(random.uniform(1.0, 2.0))
+                logging.error("Failed to launch process for model %s: %s", model_path, e)
+
+            # Random slight delay to stagger startup
+            time.sleep(random.uniform(0.8, 1.5))
 
         logging.info("All training jobs launched.")
     
