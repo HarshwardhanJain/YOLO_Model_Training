@@ -22,7 +22,7 @@ datas += copy_metadata('setuptools')
 datas += copy_metadata('wheel')
 datas += copy_metadata('PyQt6')
 datas += copy_metadata('psutil')
-datas += [('icon.ico', 'icon.ico')]
+datas += [('icon.ico', '.')]
 
 # === Submodules ===
 hiddenimports += collect_submodules('torch')
@@ -75,5 +75,5 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    icon='icon.ico',  # Reference the icon as a string.
+    icon='icon.ico',
 )

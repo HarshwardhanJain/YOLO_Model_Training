@@ -154,9 +154,9 @@ def training_worker():
     from datetime import datetime
     from torch.utils.data import DataLoader
 
-    # Step 1: Parse arguments safely
     print(f"[Worker] Arguments received: {sys.argv}")
 
+    # Step 1: Parse arguments
     if "--train" not in sys.argv:
         print("Missing '--train' argument! Usage: GUI_Code.exe --train CONFIG_PATH.json")
         sys.exit(1)
@@ -185,7 +185,7 @@ def training_worker():
     run_id = config.get("run_id", datetime.now().strftime("%Y%m%d_%H%M%S_%f"))
     output_dir = os.path.dirname(config_path)
 
-    # Step 3: Setup logging to worker.log inside output directory
+    # Step 3: Setup logging
     os.makedirs(output_dir, exist_ok=True)
     worker_log_path = os.path.join(output_dir, f"worker_{run_id}.log")
 
@@ -195,7 +195,7 @@ def training_worker():
         datefmt="%Y-%m-%d %H:%M:%S",
         handlers=[
             logging.FileHandler(worker_log_path, mode="w", encoding="utf-8"),
-            logging.StreamHandler(sys.stdout)  # Also show in console
+            logging.StreamHandler(sys.stdout)
         ]
     )
 
@@ -226,38 +226,42 @@ def training_worker():
     project = os.path.join(os.path.dirname(config["yaml_path"]), "runs")
     name = run_id
 
-    # Step 6: Gather valid YOLO parameters
+    # Step 6: Split settings into Training vs DataLoader
+    dataloader_args = {
+        "batch_size": config.get("batch", 1),
+        "num_workers": config.get("workers", 1),
+        "pin_memory": config.get("pin_memory", False),
+        "persistent_workers": config.get("persistent_workers", False),
+        "prefetch_factor": config.get("prefetch_factor", 2)
+    }
+
     valid_yolo_keys = {
         "epochs", "imgsz", "batch", "device", "name", "workers",
         "lr0", "lrf", "momentum", "weight_decay",
         "warmup_epochs", "warmup_momentum", "warmup_bias_lr",
         "box", "cls", "dfl", "label_smoothing",
         "hsv_h", "hsv_s", "hsv_v", "degrees", "translate", "scale", "shear",
-        "mosaic", "mixup", "copy_paste",
-        "conf", "iou", "max_det"
+        "mosaic", "mixup", "copy_paste", "conf", "iou", "max_det",
+        "depth_multiple", "width_multiple", "anchors"
     }
     yolo_params = {k: config[k] for k in valid_yolo_keys if k in config}
     yolo_params["device"] = device_str
 
     logging.debug("YOLO training parameters: %s", yolo_params)
+    logging.debug("Dataloader parameters: %s", dataloader_args)
 
-    # Step 7: Launch training
+    # Step 7: Training
     try:
         if config.get("in_memory", False):
             logging.info("Using in-memory dataset for training.")
 
-            # Create custom Dataset and DataLoader
+            from GUI_Code import InMemoryDataset
             dataset = InMemoryDataset(config["yaml_path"], augment=config.get("augment", False))
             loader = DataLoader(
                 dataset,
-                batch_size=config.get("batch", 1),
-                num_workers=config.get("workers", 1),
-                pin_memory=config.get("pin_memory", False),
-                persistent_workers=config.get("persistent_workers", False),
-                prefetch_factor=config.get("prefetch_factor", 2)
+                **dataloader_args
             )
 
-            # Start training
             model.train(
                 dataloader=loader,
                 project=project,
@@ -269,27 +273,14 @@ def training_worker():
         else:
             logging.info("Using on-disk dataloader (from yaml).")
 
-            def _do_train(batch_size):
-                yolo_params["batch"] = batch_size
-                return model.train(
-                    data=config["yaml_path"],
-                    project=project,
-                    name=name,
-                    exist_ok=True,
-                    optimizer="sgd",
-                    **yolo_params
-                )
-
-            try:
-                _do_train(config.get("batch", 1))
-            except RuntimeError as e:
-                if "out of memory" in str(e).lower():
-                    logging.warning("OOM error detected. Reducing batch size and retrying...")
-                    torch.cuda.empty_cache()
-                    new_bs = max(1, config["batch"] // 2)
-                    _do_train(new_bs)
-                else:
-                    raise
+            model.train(
+                data=config["yaml_path"],
+                project=project,
+                name=name,
+                exist_ok=True,
+                optimizer="sgd",
+                **yolo_params
+            )
 
     except Exception:
         logging.error("Training failed:\n%s", traceback.format_exc())
@@ -302,9 +293,12 @@ def training_worker():
         free, total = torch.cuda.mem_get_info()
         logging.info("GPU memory after training: free %dMB / total %dMB", free // 1024**2, total // 1024**2)
 
-    if psutil:
+    try:
+        import psutil
         mem = psutil.virtual_memory()
         logging.info("RAM used after training: %dMB", mem.used // (1024 * 1024))
+    except ImportError:
+        pass
 
     sys.exit(0)
 
