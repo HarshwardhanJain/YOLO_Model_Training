@@ -1,6 +1,7 @@
 import os
 import sys
 import json
+import time
 import yaml
 import logging
 import logging.handlers
@@ -8,14 +9,8 @@ import subprocess
 import torch
 import traceback
 from datetime import datetime
-from torch.utils.data import Dataset, DataLoader
+from torch.utils.data import Dataset
 from PyQt6.QtWidgets import QCheckBox
-
-# Optional: for CPU/RAM stats
-try:
-    import psutil
-except ImportError:
-    psutil = None
 
 from PyQt6.QtCore import Qt, QSettings
 from PyQt6.QtWidgets import (
@@ -23,7 +18,7 @@ from PyQt6.QtWidgets import (
     QSpinBox, QDoubleSpinBox, QComboBox, QLineEdit, QStackedWidget,
     QListWidget, QHBoxLayout, QMessageBox
 )
-from PyQt6.QtGui import QIcon
+from PyQt6.QtGui import QIcon, QCloseEvent
 
 os.environ["YOLO_IGNORE_PERSISTENT_CACHE_ERRORS"] = "1"
 from ultralytics import YOLO
@@ -345,6 +340,46 @@ class YOLOTrainer(QWidget):
         self._load_settings()
         self.stack.setCurrentIndex(1)
 
+    def _on_model_type_changed(self):
+        index = self.model_type_combo.currentIndex()
+        is_yaml = index == 1  # 0 = Pretrained (.pt), 1 = From Scratch (.yaml)
+
+        # Show/hide YAML-specific widgets
+        self.yolo_version_label.setVisible(is_yaml)
+        self.yolo_version_combo.setVisible(is_yaml)
+        self.model_size_label.setVisible(is_yaml)
+        self.model_size_combo.setVisible(is_yaml)
+
+        # Show/hide .pt-specific widgets
+        self.browse_button.setVisible(not is_yaml)
+        self.model_label.setVisible(not is_yaml)
+
+        # Reset model info
+        self.model_label.setText("Selected Model: Not selected")
+        self.model_paths = []
+
+        # Log switch clearly
+        if is_yaml:
+            logging.info("Switched to: Train from scratch (.yaml)")
+        else:
+            logging.info("Switched to: Pretrained model (.pt)")
+
+    # Helper widgets
+    def create_spinbox(self, label, mn, mx, val, parent):
+        h = QHBoxLayout(); h.addWidget(QLabel(label))
+        sb = QSpinBox(); sb.setRange(mn, mx); sb.setValue(val); h.addWidget(sb)
+        parent.addLayout(h); return sb
+
+    def create_doublespinbox(self, label, mn, mx, val, parent):
+        h = QHBoxLayout(); h.addWidget(QLabel(label))
+        ds = QDoubleSpinBox(); ds.setDecimals(6); ds.setRange(mn, mx); ds.setValue(val)
+        h.addWidget(ds); parent.addLayout(h); return ds
+
+    def create_combobox(self, label, opts, idx, parent):
+        h = QHBoxLayout(); h.addWidget(QLabel(label))
+        cb = QComboBox(); cb.addItems(opts); cb.setCurrentIndex(idx); h.addWidget(cb)
+        parent.addLayout(h); return cb
+
     # Build all six pages
     def _build_pages(self):
         self._init_page_zero()
@@ -411,23 +446,53 @@ class YOLOTrainer(QWidget):
         p = QWidget(); l = QVBoxLayout()
         header = QLabel("Data & Experiment Setup", alignment=Qt.AlignmentFlag.AlignCenter)
         l.addWidget(header)
-        
-        # Model selection
-        self.model_label = QLabel("Select Model: Not selected", alignment=Qt.AlignmentFlag.AlignCenter)
+
+        # Model Type Dropdown
+        self.model_type_combo = QComboBox()
+        self.model_type_combo.addItems(["Pretrained (.pt)", "From Scratch (.yaml)"])
+        self.model_type_combo.setCurrentIndex(0)
+        self.model_type_combo.currentIndexChanged.connect(self._on_model_type_changed)
+        l.addWidget(QLabel("Model Type:"))
+        l.addWidget(self.model_type_combo)
+
+        # YOLO Version (with label stored as self.yolo_version_label)
+        hver = QHBoxLayout()
+        self.yolo_version_label = QLabel("YOLO Version:")
+        hver.addWidget(self.yolo_version_label)
+        self.yolo_version_combo = QComboBox()
+        self.yolo_version_combo.addItems(["v8", "v9", "v10", "v11", "v12"])
+        self.yolo_version_combo.setCurrentIndex(0)
+        hver.addWidget(self.yolo_version_combo)
+        l.addLayout(hver)
+
+        # Model Size (with label stored as self.model_size_label)
+        hsize = QHBoxLayout()
+        self.model_size_label = QLabel("Model Size:")
+        hsize.addWidget(self.model_size_label)
+        self.model_size_combo = QComboBox()
+        self.model_size_combo.addItems(["n", "s", "m", "l", "x"])
+        self.model_size_combo.setCurrentIndex(0)
+        hsize.addWidget(self.model_size_combo)
+        l.addLayout(hsize)
+
+        # Browse Model Button and Label
+        self.model_label = QLabel("Selected Model: Not selected", alignment=Qt.AlignmentFlag.AlignCenter)
         l.addWidget(self.model_label)
-        b = QPushButton("Browse Models"); b.clicked.connect(self._log_action(self.select_models, "Browse Models")); l.addWidget(b)
-        
+        self.browse_button = QPushButton("Browse Models")
+        self.browse_button.clicked.connect(self._log_action(self.select_models, "Browse Models"))
+        l.addWidget(self.browse_button)
+
         # Dataset/train/val
         for attr, text, handler in [
             ("dataset_path", "Select Dataset", self.select_dataset),
-            ("train_path",   "Select Train",   self.select_train),
-            ("val_path",     "Select Validation", self.select_val)
+            ("train_path", "Select Train", self.select_train),
+            ("val_path", "Select Validation", self.select_val)
         ]:
             lbl = QLabel(f"{text}: Not selected", alignment=Qt.AlignmentFlag.AlignCenter)
             setattr(self, f"{attr}_label", lbl)
             l.addWidget(lbl)
             btn = QPushButton(text); btn.clicked.connect(self._log_action(handler, text)); l.addWidget(btn)
-        
+
         # Classes
         l.addWidget(QLabel("Classes:"))
         self.class_list = QListWidget(); l.addWidget(self.class_list)
@@ -436,23 +501,27 @@ class YOLOTrainer(QWidget):
         b = QPushButton("Add Class"); b.clicked.connect(self._log_action(self.add_class, "Add Class")); h.addWidget(b)
         b = QPushButton("Remove Class"); b.clicked.connect(self._log_action(self.remove_class, "Remove Class")); h.addWidget(b)
         l.addLayout(h)
-        
-        # Basic settings
+
+        # Basic Training Inputs
         self.epochs_input = self.create_spinbox("Epochs:", 1, 999, 300, l)
-        self.imgsz_input = self.create_combobox("Image Size:", ["320","416","512","640","1280"], 3, l)
+        self.imgsz_input = self.create_combobox("Image Size:", ["320", "416", "512", "640", "1280"], 3, l)
         self.batch_input = self.create_spinbox("Batch Size:", 1, 999, 16, l)
-        self.device_input = self.create_combobox("Device:", ["cuda","cpu"], 0, l)
+        self.device_input = self.create_combobox("Device:", ["cuda", "cpu"], 0, l)
         self.workers_input = self.create_spinbox("Workers:", 1, 999, 8, l)
         hname = QHBoxLayout(); hname.addWidget(QLabel("Experiment Name:"))
         self.name_input = QLineEdit("exp"); hname.addWidget(self.name_input); l.addLayout(hname)
-        
-        # Navigation buttons
+
+        # Navigation
         nav = QHBoxLayout()
         bprev = QPushButton("Prev"); bprev.clicked.connect(lambda: self.go_to_page(0)); nav.addWidget(bprev)
         nav.addStretch()
-        bnav  = QPushButton("Next"); bnav .clicked.connect(lambda: self.go_to_page(2)); nav.addWidget(bnav)
+        bnav = QPushButton("Next"); bnav.clicked.connect(lambda: self.go_to_page(2)); nav.addWidget(bnav)
         l.addLayout(nav)
-        p.setLayout(l); self.stack.addWidget(p)
+        p.setLayout(l)
+        self.stack.addWidget(p)
+
+        # Trigger initial model type update
+        self._on_model_type_changed()
 
     # Page 2: Optimizer & LR Schedule
     def _init_page_two(self):
@@ -607,13 +676,34 @@ class YOLOTrainer(QWidget):
     # File/folder selectors
     @safe_slot
     def select_models(self, *_):
-        paths, _ = QFileDialog.getOpenFileNames(self, "Select Models", "", "YOLO Models (*.pt *.yaml)")
-        if paths:
-            self.model_paths = paths
-            self.model_label.setText("Models: " + ", ".join(os.path.basename(p) for p in paths))
-            logging.info("Selected models: %s", paths)
+        is_yaml = self.model_type_combo.currentText().endswith("yaml")
+
+        if is_yaml:
+            # Auto-generate paths for YAML based on version and model size
+            version = self.yolo_version_combo.currentText()
+            model_size = self.model_size_combo.currentText()
+            model_file = f"{model_size}.yaml"
+            model_path = os.path.join(
+                sys.executable if getattr(sys, 'frozen', False) else sys.prefix,
+                "Lib", "site-packages", "ultralytics", "cfg", "models",
+                version, model_file
+            )
+            if not os.path.exists(model_path):
+                QMessageBox.critical(self, "Error", f"Model not found:\n{model_path}")
+                return
+
+            self.model_paths = [model_path]
+            self.model_label.setText(f"Selected: {os.path.basename(model_path)}")
+            logging.info("Selected YAML model: %s", model_path)
+
         else:
-            logging.info("Model selection canceled.")
+            paths, _ = QFileDialog.getOpenFileNames(self, "Select .pt Models", "", "YOLO Models (*.pt)")
+            if paths:
+                self.model_paths = paths
+                self.model_label.setText("Models: " + ", ".join(os.path.basename(p) for p in paths))
+                logging.info("Selected pretrained models: %s", paths)
+            else:
+                logging.info("Model selection canceled.")
 
     @safe_slot
     def select_dataset(self, *_):
@@ -714,6 +804,8 @@ class YOLOTrainer(QWidget):
             "prefetch_factor": self.prefetch_spinbox.value(),
             "in_memory": self.inmemory_checkbox.isChecked(),
             "augment": self.augment_checkbox.isChecked(),
+            "scratch_mode": self.model_type_combo.currentText().endswith("yaml"),
+            "selected_version": self.yolo_version_combo.currentText(),
             "model_paths": self.model_paths,
             "dataset_path": self.dataset_path,
             "train_path": self.train_path,
@@ -755,9 +847,17 @@ class YOLOTrainer(QWidget):
             "width_multiple": self.width_input.value(),
             "anchors": json.loads(self.anchors_input.text())
         }
-        with open(os.path.join(self.output_dir, "settings.json"), "w") as f:
-            json.dump(settings, f, indent=2)
-        logging.info("Saved settings.json")
+        for attempt in range(3):
+            try:
+                with open(os.path.join(self.output_dir, "settings.json"), "w", encoding="utf-8") as f:
+                    json.dump(settings, f, indent=2)
+                logging.info("Saved settings.json")
+                break
+            except Exception as e:
+                logging.warning(f"Failed to save settings.json (Attempt {attempt+1}): {e}")
+                time.sleep(0.5)
+        else:
+            QMessageBox.critical(self, "Error", "Failed to save settings after multiple attempts.")
 
     def _load_settings(self):
         try:
@@ -767,15 +867,16 @@ class YOLOTrainer(QWidget):
             if not os.path.exists(path):
                 return
             s = json.load(open(path))
-            # Populate all fields
-            
+
             self.cache_checkbox.setChecked(s.get("cache", False))
             self.pinmemory_checkbox.setChecked(s.get("pin_memory", False))
             self.persistent_checkbox.setChecked(s.get("persistent_workers", False))
             self.prefetch_spinbox.setValue(s.get("prefetch_factor", 2))
             self.inmemory_checkbox.setChecked(s.get("in_memory", False))
             self.augment_checkbox.setChecked(s.get("augment", False))
-            
+            if s.get("selected_version"):
+                self.yolo_version_combo.setCurrentText(s["selected_version"])
+
             self.model_paths = s.get("model_paths", [])
             self.dataset_path = s.get("dataset_path")
             self.train_path = s.get("train_path")
@@ -821,13 +922,12 @@ class YOLOTrainer(QWidget):
             self.iou_input.setValue(s.get("iou", 0.45))
             self.max_det_input.setValue(s.get("max_det", 300))
 
+            self.depth_input.setValue(s.get("depth_multiple", 0.33))
+            self.width_input.setValue(s.get("width_multiple", 0.50))
             self.anchors_input.setText(json.dumps(s.get("anchors", [])))
 
-            # --- Restore the top‐of‐page labels so saved paths show up ---
             if self.model_paths:
-                self.model_label.setText(
-                    "Models: " + ", ".join(os.path.basename(p) for p in self.model_paths)
-                )
+                self.model_label.setText("Models: " + ", ".join(os.path.basename(p) for p in self.model_paths))
             if self.dataset_path:
                 self.dataset_path_label.setText(f"Dataset: {self.dataset_path}")
             if self.train_path:
@@ -843,7 +943,7 @@ class YOLOTrainer(QWidget):
 
         # Clean shutdown with log save
     @safe_slot
-    def closeEvent(self, event):
+    def closeEvent(self, event: QCloseEvent):
         # ——— Prompt to save logs ———
         reply = QMessageBox.question(
             self, "Exit", "Save GUI logs before quitting?",
@@ -877,7 +977,9 @@ class YOLOTrainer(QWidget):
                         p.wait(timeout=5)
                     except Exception as e:
                         logging.warning("Failed to terminate process PID %s: %s", p.pid, e)
-
+        else:
+            logging.info("No training processes to terminate.")
+        
         # ——— Save geometry & window state ———
         self.settings.setValue("geometry", self.saveGeometry())
         self.settings.setValue(
@@ -889,12 +991,13 @@ class YOLOTrainer(QWidget):
 
         # ——— Accept close ———
         event.accept()
-        # Start training processes
+
     @safe_slot
     def start_training(self):
-        import time, random
+        import time
+        import random
 
-        # 1) Validate required inputs
+        # Step 1: Validate required inputs
         missing = []
         for attr, name in [
             (self.model_paths, "model files"),
@@ -910,7 +1013,7 @@ class YOLOTrainer(QWidget):
             QMessageBox.critical(self, "Error", f"Missing: {', '.join(missing)}")
             return
 
-        # 2) Detect available GPUs (fallback to CPU if not found)
+        # Step 2: Detect available GPUs
         try:
             n_gpus = torch.cuda.device_count()
             if n_gpus <= 1:
@@ -922,7 +1025,6 @@ class YOLOTrainer(QWidget):
         except Exception:
             n_gpus = 0
 
-        # 3) Rank GPUs by free VRAM
         gpu_ids = list(range(n_gpus))
         if n_gpus:
             torch.cuda.empty_cache()
@@ -936,17 +1038,20 @@ class YOLOTrainer(QWidget):
             frees.sort(reverse=True)
             gpu_ids = [i for _, i in frees]
 
-        # 4) GPU assignment (round-robin)
         assignments = [
             gpu_ids[i % n_gpus] if n_gpus else None
             for i in range(len(self.model_paths))
         ]
 
-        # 5) Save current settings
+        # Step 3: Save current GUI settings
         self._save_settings()
-        logging.info("Launching training jobs with slight delay between each...")
 
-        # 6) Get current script path
+        # Step 4: Load back saved settings for reuse
+        settings_path = os.path.join(self.output_dir, "settings.json")
+        with open(settings_path, "r") as f:
+            base_settings = json.load(f)
+
+        # Step 5: Get current script path
         if getattr(sys, 'frozen', False):
             script = os.path.join(sys._MEIPASS, 'GUI_Code.exe')
         else:
@@ -954,11 +1059,72 @@ class YOLOTrainer(QWidget):
 
         self.training_processes = []
 
-        # 7) Launch training subprocesses
+        # Step 6: Launch one process per model
         for idx, model_path in enumerate(self.model_paths, start=1):
-            if not model_path.endswith(".pt"):
-                logging.warning("Skipping invalid model file: %s", model_path)
-                continue
+            # Auto-config based on Scratch vs Pretrained
+            if self.model_type_combo.currentText().endswith("yaml"):
+                model_path_name = os.path.basename(model_path)
+                yaml_model_name = os.path.splitext(model_path_name)[0]
+
+                version = self.yolo_version_combo.currentText()
+                model_path_full = f"ultralytics/cfg/models/{version}/{model_path_name}"
+
+                run_id = datetime.now().strftime("%Y%m%d_%H%M%S_%f") + f"_{yaml_model_name}"
+                out_dir = os.path.join(self.output_dir, f"output_{yaml_model_name}")
+                os.makedirs(out_dir, exist_ok=True)
+
+                yaml_path = os.path.join(out_dir, "config.yaml")
+                with open(yaml_path, "w") as f:
+                    yaml.safe_dump({
+                        "path": self.dataset_path,
+                        "train": self.train_path,
+                        "val": self.val_path,
+                        "names": self.class_names
+                    }, f)
+
+                cfg = base_settings.copy()
+                cfg.update({
+                    "model_path": model_path_full,
+                    "yaml_path": yaml_path,
+                    "run_id": run_id,
+                    "log_path": os.path.join(out_dir, f"train_{run_id}.log"),
+                    "device": device_str
+                })
+
+                cfg_path = os.path.join(out_dir, "train_config.json")
+                with open(cfg_path, "w") as f:
+                    json.dump(cfg, f, indent=2)
+
+            else:
+                if not model_path.endswith(".pt"):
+                    logging.warning("Skipping invalid model file: %s", model_path)
+                    continue
+
+                run_id = datetime.now().strftime("%Y%m%d_%H%M%S_%f") + f"_model{idx}"
+                out_dir = os.path.join(self.output_dir, f"output_model_{idx}")
+                os.makedirs(out_dir, exist_ok=True)
+
+                yaml_path = os.path.join(out_dir, "config.yaml")
+                with open(yaml_path, "w") as f:
+                    yaml.safe_dump({
+                        "path": self.dataset_path,
+                        "train": self.train_path,
+                        "val": self.val_path,
+                        "names": self.class_names
+                    }, f)
+
+                cfg = base_settings.copy()
+                cfg.update({
+                    "model_path": model_path,
+                    "yaml_path": yaml_path,
+                    "run_id": run_id,
+                    "log_path": os.path.join(out_dir, f"train_{run_id}.log"),
+                    "device": device_str
+                })
+
+                cfg_path = os.path.join(out_dir, "train_config.json")
+                with open(cfg_path, "w") as f:
+                    json.dump(cfg, f, indent=2)
 
             gpu = assignments[idx - 1]
             device_str = f"cuda:{gpu}" if gpu is not None else "cpu"
@@ -966,7 +1132,7 @@ class YOLOTrainer(QWidget):
             out_dir = os.path.join(self.output_dir, f"output_model_{idx}")
             os.makedirs(out_dir, exist_ok=True)
 
-            # Create dataset YAML
+            # Step 7: Create dataset yaml
             yaml_path = os.path.join(out_dir, "config.yaml")
             with open(yaml_path, "w") as f:
                 yaml.safe_dump({
@@ -976,20 +1142,16 @@ class YOLOTrainer(QWidget):
                     "names": self.class_names
                 }, f)
 
-            # Create config JSON
-            cfg = {
+            # Step 8: Build config for training
+            cfg = base_settings.copy()
+            cfg.update({
                 "model_path": model_path,
                 "yaml_path": yaml_path,
                 "run_id": run_id,
                 "log_path": os.path.join(out_dir, f"train_{run_id}.log"),
-                "device": device_str,
-                "cache": self.cache_checkbox.isChecked(),
-                "pin_memory": self.pinmemory_checkbox.isChecked(),
-                "persistent_workers": self.persistent_checkbox.isChecked(),
-                "prefetch_factor": self.prefetch_spinbox.value(),
-                "in_memory": self.inmemory_checkbox.isChecked(),
-                "augment": self.augment_checkbox.isChecked(),
-            }
+                "device": device_str
+            })
+
             cfg_path = os.path.join(out_dir, "train_config.json")
             with open(cfg_path, "w") as f:
                 json.dump(cfg, f, indent=2)
@@ -997,7 +1159,7 @@ class YOLOTrainer(QWidget):
             env = os.environ.copy()
             env["YOLO_CACHE_DIR"] = os.path.join(out_dir, "cache")
 
-            # Now spawn process
+            # Step 9: Launch subprocess
             cmd = [sys.executable, script, "--train", cfg_path]
             try:
                 p = subprocess.Popen(
@@ -1010,26 +1172,9 @@ class YOLOTrainer(QWidget):
             except Exception as e:
                 logging.error("Failed to launch process for model %s: %s", model_path, e)
 
-            # Random slight delay to stagger startup
-            time.sleep(random.uniform(0.8, 1.5))
+            time.sleep(random.uniform(0.8, 1.5))  # Stagger process launch
 
         logging.info("All training jobs launched.")
-    
-        # Helper widgets
-    def create_spinbox(self, label, mn, mx, val, parent):
-        h = QHBoxLayout(); h.addWidget(QLabel(label))
-        sb = QSpinBox(); sb.setRange(mn, mx); sb.setValue(val); h.addWidget(sb)
-        parent.addLayout(h); return sb
-
-    def create_doublespinbox(self, label, mn, mx, val, parent):
-        h = QHBoxLayout(); h.addWidget(QLabel(label))
-        ds = QDoubleSpinBox(); ds.setDecimals(6); ds.setRange(mn, mx); ds.setValue(val)
-        h.addWidget(ds); parent.addLayout(h); return ds
-
-    def create_combobox(self, label, opts, idx, parent):
-        h = QHBoxLayout(); h.addWidget(QLabel(label))
-        cb = QComboBox(); cb.addItems(opts); cb.setCurrentIndex(idx); h.addWidget(cb)
-        parent.addLayout(h); return cb
 
 if __name__ == "__main__":
     from multiprocessing import freeze_support
