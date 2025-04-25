@@ -23,6 +23,25 @@ from PyQt6.QtGui import QIcon, QCloseEvent
 os.environ["YOLO_IGNORE_PERSISTENT_CACHE_ERRORS"] = "1"
 from ultralytics import YOLO
 
+# Mapping of YAML models for each YOLO version
+YAML_MODELS = {
+    "v8": [
+        "yolov8.yaml", "yolov8-obb.yaml"
+    ],
+    "v9": [
+        "yolov9c.yaml", "yolov9e.yaml", "yolov9m.yaml", "yolov9s.yaml", "yolov9t.yaml"
+    ],
+    "v10": [
+        "yolov10b.yaml", "yolov10l.yaml", "yolov10m.yaml", "yolov10n.yaml", "yolov10s.yaml", "yolov10x.yaml"
+    ],
+    "v11": [
+        "yolo11.yaml", "yolo11-obb.yaml"
+    ],
+    "v12": [
+        "yolo12.yaml", "yolo12-obb.yaml"
+    ]
+}
+
 # ---------------- Helper for resource paths ----------------
 def resource_path(relative_path):
     try:
@@ -341,25 +360,27 @@ class YOLOTrainer(QWidget):
         self.stack.setCurrentIndex(1)
 
     def _on_model_type_changed(self):
-        index = self.model_type_combo.currentIndex()
-        is_yaml = index == 1  # 0 = Pretrained (.pt), 1 = From Scratch (.yaml)
+        is_yaml = self.model_type_combo.currentIndex() == 1  # 0 = .pt, 1 = .yaml
 
-        # Show/hide YAML-specific widgets
+        # YAML-specific controls
         self.yolo_version_label.setVisible(is_yaml)
         self.yolo_version_combo.setVisible(is_yaml)
-        self.model_size_label.setVisible(is_yaml)
-        self.model_size_combo.setVisible(is_yaml)
+        self.model_yaml_label.setVisible(is_yaml)
+        self.model_yaml_combo.setVisible(is_yaml)
 
-        # Show/hide .pt-specific widgets
+        # PT-specific controls
         self.browse_button.setVisible(not is_yaml)
-        self.model_label.setVisible(not is_yaml)
 
-        # Reset model info
+        # Always show model label
+        self.model_label.setVisible(True)
         self.model_label.setText("Selected Model: Not selected")
         self.model_paths = []
 
-        # Log switch clearly
+        # Populate YAML models if in .yaml mode
         if is_yaml:
+            version = self.yolo_version_combo.currentText()
+            self.model_yaml_combo.clear()
+            self.model_yaml_combo.addItems(YAML_MODELS.get(version, []))
             logging.info("Switched to: Train from scratch (.yaml)")
         else:
             logging.info("Switched to: Pretrained model (.pt)")
@@ -455,25 +476,26 @@ class YOLOTrainer(QWidget):
         l.addWidget(QLabel("Model Type:"))
         l.addWidget(self.model_type_combo)
 
-        # YOLO Version (with label stored as self.yolo_version_label)
+        # YOLO Version (visible only for .yaml mode)
         hver = QHBoxLayout()
         self.yolo_version_label = QLabel("YOLO Version:")
         hver.addWidget(self.yolo_version_label)
         self.yolo_version_combo = QComboBox()
         self.yolo_version_combo.addItems(["v8", "v9", "v10", "v11", "v12"])
         self.yolo_version_combo.setCurrentIndex(0)
+        self.yolo_version_combo.currentIndexChanged.connect(self._on_model_type_changed)
         hver.addWidget(self.yolo_version_combo)
         l.addLayout(hver)
 
-        # Model Size (with label stored as self.model_size_label)
-        hsize = QHBoxLayout()
-        self.model_size_label = QLabel("Model Size:")
-        hsize.addWidget(self.model_size_label)
-        self.model_size_combo = QComboBox()
-        self.model_size_combo.addItems(["n", "s", "m", "l", "x"])
-        self.model_size_combo.setCurrentIndex(0)
-        hsize.addWidget(self.model_size_combo)
-        l.addLayout(hsize)
+        # YAML Model Selection (replaces model size for .yaml files)
+        hyaml = QHBoxLayout()
+        self.model_yaml_combo = QComboBox()
+        self.model_yaml_combo.setVisible(False)
+        self.model_yaml_label = QLabel("YAML Model Type:")
+        self.model_yaml_label.setVisible(False)
+        hyaml.addWidget(self.model_yaml_label)
+        hyaml.addWidget(self.model_yaml_combo)
+        l.addLayout(hyaml)
 
         # Browse Model Button and Label
         self.model_label = QLabel("Selected Model: Not selected", alignment=Qt.AlignmentFlag.AlignCenter)
@@ -679,14 +701,11 @@ class YOLOTrainer(QWidget):
         is_yaml = self.model_type_combo.currentText().endswith("yaml")
 
         if is_yaml:
-            # Auto-generate paths for YAML based on version and model size
             version = self.yolo_version_combo.currentText()
-            model_size = self.model_size_combo.currentText()
-            model_file = f"{model_size}.yaml"
+            yaml_model = self.model_yaml_combo.currentText()
             model_path = os.path.join(
                 sys.executable if getattr(sys, 'frozen', False) else sys.prefix,
-                "Lib", "site-packages", "ultralytics", "cfg", "models",
-                version, model_file
+                "Lib", "site-packages", "ultralytics", "cfg", "models", version, yaml_model
             )
             if not os.path.exists(model_path):
                 QMessageBox.critical(self, "Error", f"Model not found:\n{model_path}")
