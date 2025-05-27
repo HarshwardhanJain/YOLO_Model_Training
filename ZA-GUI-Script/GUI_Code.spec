@@ -1,6 +1,10 @@
+import sys; sys.setrecursionlimit(5000)
+
 # -*- mode: python ; coding: utf-8 -*-
 
-from PyInstaller.utils.hooks import collect_submodules, collect_all, copy_metadata
+from PyInstaller.utils.hooks import (
+    collect_submodules, collect_all, copy_metadata, collect_dynamic_libs
+)
 
 # === Hidden imports and metadata ===
 datas = []
@@ -12,6 +16,7 @@ hiddenimports = [
 ]
 
 # === Metadata dependencies ===
+binaries += collect_dynamic_libs('torch')
 datas += copy_metadata('torch')
 datas += copy_metadata('ultralytics')
 datas += copy_metadata('PyYAML')

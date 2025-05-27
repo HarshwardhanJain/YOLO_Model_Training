@@ -1,3 +1,9 @@
+import random
+import numpy as np
+from PIL import Image, ImageEnhance
+from torch.utils.data import Dataset
+from pathlib import Path
+
 import os
 import sys
 import json
@@ -53,36 +59,37 @@ def resource_path(relative_path):
 # ---- In‑Memory Dataset Stub ----
 class InMemoryDataset(Dataset):
     def __init__(self, yaml_path, augment=False):
-        from pathlib import Path
-        from PIL import Image, ImageEnhance
-        import numpy as np
-        import yaml
-        import random
-
-        self.augment = augment  # <- Augmentation toggle!
-
-        # Load dataset structure
-        with open(yaml_path, "r") as f:
-            data_cfg = yaml.safe_load(f)
-
+        print("[DEBUG] InMemoryDataset initializing...")
+        self.augment = augment
         self.samples = []
+
+        # Load dataset YAML
+        try:
+            with open(yaml_path, "r") as f:
+                data_cfg = yaml.safe_load(f)
+        except Exception as e:
+            print("[ERROR] Failed to load YAML file:", e)
+            traceback.print_exc()
+            raise
+
         base_path = Path(data_cfg["path"])
         train_dir = base_path / data_cfg["train"]
-        label_dir = base_path / "labels" / "train"  # YOLO labels
+        label_dir = base_path / "labels" / "train"
         class_names = data_cfg.get("names", {})
 
         image_files = list(train_dir.glob("*.*"))
         supported_formats = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
+        image_files = [img for img in image_files if img.suffix.lower() in supported_formats]
+        image_files = image_files[:50]  # Limit for debug
 
-        for img_path in image_files:
-            if img_path.suffix.lower() not in supported_formats:
-                continue
-
+        for idx, img_path in enumerate(image_files):
             try:
                 img = Image.open(img_path).convert("RGB")
                 img_np = np.array(img)
+                print(f"[DEBUG] Loaded {img_path.name} with shape {img_np.shape}")
             except Exception as e:
-                print(f"Failed to load image {img_path}: {e}")
+                print(f"[ERROR] Failed to load image {img_path}: {e}")
+                traceback.print_exc()
                 continue
 
             label_path = label_dir / (img_path.stem + ".txt")
@@ -93,42 +100,43 @@ class InMemoryDataset(Dataset):
                         for line in f:
                             labels.append([float(x) for x in line.strip().split()])
                 except Exception as e:
-                    print(f"Failed to load label {label_path}: {e}")
+                    print(f"[ERROR] Failed to load label {label_path}: {e}")
+                    traceback.print_exc()
 
             self.samples.append((img_np, labels))
 
-        print(f"Loaded {len(self.samples)} samples into RAM.")
+        print(f"[DEBUG] Loaded {len(self.samples)} samples into RAM.")
 
     def __len__(self):
         return len(self.samples)
 
     def __getitem__(self, idx):
-        import numpy as np
-        from PIL import Image, ImageEnhance
-        import random
+        try:
+            img, labels = self.samples[idx]
+            print(f"[DEBUG] __getitem__ idx={idx}, img.shape={img.shape}, labels={len(labels)}")
 
-        img, labels = self.samples[idx]
+            if self.augment:
+                img = Image.fromarray(img)
 
-        if self.augment:
-            img = Image.fromarray(img)
+                if random.random() < 0.5:
+                    img = img.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
 
-            # Random Horizontal Flip
-            if random.random() < 0.5:
-                img = img.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+                if random.random() < 0.3:
+                    enhancer = ImageEnhance.Brightness(img)
+                    img = enhancer.enhance(random.uniform(0.7, 1.3))
 
-            # Random Brightness
-            if random.random() < 0.3:
-                enhancer = ImageEnhance.Brightness(img)
-                img = enhancer.enhance(random.uniform(0.7, 1.3))
+                if random.random() < 0.3:
+                    angle = random.uniform(-10, 10)
+                    img = img.rotate(angle, expand=True)
 
-            # Random Rotation
-            if random.random() < 0.3:
-                angle = random.uniform(-10, 10)
-                img = img.rotate(angle, expand=True)
+                img = np.array(img)
 
-            img = np.array(img)  # back to numpy array
+            return img, labels
 
-        return img, labels
+        except Exception as e:
+            print(f"[CRITICAL] __getitem__ failed at index {idx}: {e}")
+            traceback.print_exc()
+            raise
 
 # ---------------- GUI Logging Setup ----------------
 base_path = os.path.dirname(sys.executable if getattr(sys, 'frozen', False) else __file__)
@@ -164,157 +172,185 @@ def safe_slot(fn):
 
 # ---------------- Training Worker ----------------
 def training_worker():
-    import os, sys, json, logging, torch, traceback
-    from datetime import datetime
-    from torch.utils.data import DataLoader
-
-    print(f"[Worker] Arguments received: {sys.argv}")
-
-    # Step 1: Parse arguments
-    if "--train" not in sys.argv:
-        print("Missing '--train' argument! Usage: GUI_Code.exe --train CONFIG_PATH.json")
-        sys.exit(1)
-
     try:
-        config_index = sys.argv.index("--train") + 1
-        config_path = sys.argv[config_index]
-    except (ValueError, IndexError):
-        print("Error: No config path provided after '--train'.")
-        sys.exit(1)
+        import os, sys, json, logging, torch, traceback
+        from datetime import datetime
+        from torch.utils.data import DataLoader
 
-    if not os.path.isfile(config_path):
-        print(f"Error: Config file not found: {config_path}")
-        sys.exit(1)
+        print(f"[Worker] Arguments received: {sys.argv}")
 
-    print(f"[Worker] Loading training config: {config_path}")
-
-    # Step 2: Load configuration JSON
-    try:
-        with open(config_path, "r") as f:
-            config = json.load(f)
-    except Exception as e:
-        print(f"Failed to load JSON config: {e}")
-        sys.exit(1)
-
-    run_id = config.get("run_id", datetime.now().strftime("%Y%m%d_%H%M%S_%f"))
-    output_dir = os.path.dirname(config_path)
-
-    # Step 3: Setup logging
-    os.makedirs(output_dir, exist_ok=True)
-    worker_log_path = os.path.join(output_dir, f"worker_{run_id}.log")
-
-    logging.basicConfig(
-        level=logging.DEBUG,
-        format="%(asctime)s.%(msecs)03d [Worker] [%(levelname)s] %(message)s",
-        datefmt="%Y-%m-%d %H:%M:%S",
-        handlers=[
-            logging.FileHandler(worker_log_path, mode="w", encoding="utf-8"),
-            logging.StreamHandler(sys.stdout)
-        ]
-    )
-
-    logging.info("Worker started with config: %s", config_path)
-
-    # Step 4: Setup device (GPU / CPU)
-    device_str = config.get("device", "cpu")
-    if device_str.startswith("cuda") and torch.cuda.is_available():
+        # Step 1: Parse arguments
         try:
-            gpu_idx = int(device_str.split(":", 1)[1])
-            torch.cuda.set_device(gpu_idx)
-            free, total = torch.cuda.mem_get_info(gpu_idx)
-            logging.info("Using GPU %d (free %dMB)", gpu_idx, free // 1024**2)
+            if "--train" not in sys.argv:
+                raise RuntimeError("Missing '--train' argument! Usage: GUI_Code.exe --train CONFIG_PATH.json")
+
+            config_index = sys.argv.index("--train") + 1
+            config_path = sys.argv[config_index]
+
+            if not os.path.isfile(config_path):
+                raise FileNotFoundError(f"Config file not found: {config_path}")
+
         except Exception as e:
-            logging.warning("Failed to set CUDA device '%s', fallback to CPU. Error: %s", device_str, e)
-            device_str = "cpu"
-    else:
-        logging.info("Using CPU")
+            # Save to crash log
+            with open("crash_log.txt", "w") as f:
+                f.write("[EARLY CRASH] Training process failed to start:\n")
+                f.write(traceback.format_exc())
+            print("Early fatal error occurred. See crash_log.txt")
+            sys.exit(1)
 
-    # Step 5: Initialize YOLO model
-    try:
-        from ultralytics import YOLO
-        model = YOLO(config["model_path"])
-    except Exception as e:
-        logging.error("Failed to load YOLO model: %s", e)
-        sys.exit(1)
+        if not os.path.isfile(config_path):
+            print(f"Error: Config file not found: {config_path}")
+            sys.exit(1)
 
-    project = os.path.join(os.path.dirname(config["yaml_path"]), "runs")
-    name = run_id
+        print(f"[Worker] Loading training config: {config_path}")
 
-    # Step 6: Split settings into Training vs DataLoader
-    dataloader_args = {
-        "batch_size": config.get("batch", 1),
-        "num_workers": config.get("workers", 1),
-        "pin_memory": config.get("pin_memory", False),
-        "persistent_workers": config.get("persistent_workers", False),
-        "prefetch_factor": config.get("prefetch_factor", 2)
-    }
+        # Step 2: Load configuration JSON
+        try:
+            with open(config_path, "r") as f:
+                config = json.load(f)
+        except Exception as e:
+            print(f"Failed to load JSON config: {e}")
+            sys.exit(1)
 
-    valid_yolo_keys = {
-        "epochs", "imgsz", "batch", "device", "name", "workers",
-        "lr0", "lrf", "momentum", "weight_decay",
-        "warmup_epochs", "warmup_momentum", "warmup_bias_lr",
-        "box", "cls", "dfl", "label_smoothing",
-        "hsv_h", "hsv_s", "hsv_v", "degrees", "translate", "scale", "shear",
-        "mosaic", "mixup", "copy_paste", "conf", "iou", "max_det",
-        "depth_multiple", "width_multiple", "anchors"
-    }
-    yolo_params = {k: config[k] for k in valid_yolo_keys if k in config}
-    yolo_params["device"] = device_str
+        run_id = config.get("run_id", datetime.now().strftime("%Y%m%d_%H%M%S_%f"))
+        output_dir = os.path.dirname(config_path)
 
-    logging.debug("YOLO training parameters: %s", yolo_params)
-    logging.debug("Dataloader parameters: %s", dataloader_args)
+        # Step 3: Setup logging
+        os.makedirs(output_dir, exist_ok=True)
+        worker_log_path = os.path.join(output_dir, f"worker_{run_id}.log")
 
-    # Step 7: Training
-    try:
-        if config.get("in_memory", False):
-            logging.info("Using in-memory dataset for training.")
+        logging.basicConfig(
+            level=logging.DEBUG,
+            format="%(asctime)s.%(msecs)03d [Worker] [%(levelname)s] %(message)s",
+            datefmt="%Y-%m-%d %H:%M:%S",
+            handlers=[
+                logging.FileHandler(worker_log_path, mode="w", encoding="utf-8"),
+                logging.StreamHandler(sys.stdout)
+            ]
+        )
 
-            from GUI_Code import InMemoryDataset
-            dataset = InMemoryDataset(config["yaml_path"], augment=config.get("augment", False))
-            loader = DataLoader(
-                dataset,
-                **dataloader_args
-            )
+        logging.info("Worker started with config: %s", config_path)
 
-            model.train(
-                dataloader=loader,
-                project=project,
-                name=name,
-                exist_ok=True,
-                optimizer="sgd",
-                **{k: v for k, v in yolo_params.items() if k not in {"workers", "batch"}}
-            )
+        # Step 4: Setup device (GPU / CPU)
+        device_str = config.get("device", "cpu")
+        if device_str.startswith("cuda") and torch.cuda.is_available():
+            try:
+                gpu_idx = int(device_str.split(":", 1)[1])
+                torch.cuda.set_device(gpu_idx)
+                free, total = torch.cuda.mem_get_info(gpu_idx)
+                logging.info("Using GPU %d (free %dMB)", gpu_idx, free // 1024**2)
+            except Exception as e:
+                logging.warning("Failed to set CUDA device '%s', fallback to CPU. Error: %s", device_str, e)
+                device_str = "cpu"
         else:
-            logging.info("Using on-disk dataloader (from yaml).")
+            logging.info("Using CPU")
+
+        # Step 5: Initialize YOLO model
+        try:
+            from ultralytics import YOLO
+            model = YOLO(config["model_path"])
+        except Exception as e:
+            logging.error("Failed to load YOLO model: %s", e)
+            sys.exit(1)
+
+        project = os.path.join(os.path.dirname(config["yaml_path"]), "runs")
+        name = run_id
+
+        # Step 6: Split settings into Training vs DataLoader
+        dataloader_args = {
+            "batch_size": config.get("batch", 1),
+            "num_workers": config.get("workers", 1),
+            "pin_memory": config.get("pin_memory", False),
+            "persistent_workers": config.get("persistent_workers", False),
+        }
+
+        # Only include prefetch_factor if multiprocessing is used
+        if config.get("in_memory", False):
+            dataloader_args["num_workers"] = 0
+        else:
+            dataloader_args["num_workers"] = config.get("workers", 1)
+            dataloader_args["prefetch_factor"] = config.get("prefetch_factor", 2)
+
+        if dataloader_args.get("num_workers", 1) == 0:
+            dataloader_args.pop("prefetch_factor", None)  # remove if it exists
+
+        valid_yolo_keys = {
+            "epochs", "imgsz", "batch", "device", "name", "workers",
+            "lr0", "lrf", "momentum", "weight_decay",
+            "warmup_epochs", "warmup_momentum", "warmup_bias_lr",
+            "box", "cls", "dfl", "label_smoothing",
+            "hsv_h", "hsv_s", "hsv_v", "degrees", "translate", "scale", "shear",
+            "mosaic", "mixup", "copy_paste", "conf", "iou", "max_det",
+            "depth_multiple", "width_multiple", "anchors"
+        }
+        invalid_runtime_keys = {"depth_multiple", "width_multiple", "anchors"}
+        yolo_params = {
+            k: config[k]
+            for k in valid_yolo_keys if k in config and k not in invalid_runtime_keys
+        }
+        yolo_params["device"] = device_str
+
+        logging.debug("YOLO training parameters: %s", yolo_params)
+        logging.debug("Dataloader parameters: %s", dataloader_args)
+
+        # Step 7: Training
+        try:
+            if config.get("in_memory", False):
+                logging.info("Using in-memory dataset for training.")
+                dataloader_args["num_workers"] = 0
+                logging.info("Forcing num_workers = 0 for InMemoryDataset")
+
+                from GUI_Code import InMemoryDataset
+                dataset = InMemoryDataset(config["yaml_path"], augment=config.get("augment", False))
+                loader = DataLoader(
+                    dataset,
+                    **dataloader_args
+                )
+
+                model.train(
+                    data=config["yaml_path"],
+                    project=project,
+                    exist_ok=True,
+                    optimizer="sgd",
+                    name=name,
+                    **{k: v for k, v in yolo_params.items() if k != "name"}
+                )
+            else:
+                logging.info("Using on-disk dataloader (from yaml).")
 
             model.train(
                 data=config["yaml_path"],
                 project=project,
-                name=name,
                 exist_ok=True,
                 optimizer="sgd",
-                **yolo_params
+                **{k: v for k, v in yolo_params.items() if k != "name"},
+                name=name  # pass explicitly here
             )
 
-    except Exception:
-        logging.error("Training failed:\n%s", traceback.format_exc())
+        except Exception:
+            logging.error("Training failed:\n%s", traceback.format_exc())
+            sys.exit(1)
+
+        # Step 8: Final resource report
+        logging.info("Training completed successfully.")
+
+        if torch.cuda.is_available():
+            free, total = torch.cuda.mem_get_info()
+            logging.info("GPU memory after training: free %dMB / total %dMB", free // 1024**2, total // 1024**2)
+
+        try:
+            import psutil
+            mem = psutil.virtual_memory()
+            logging.info("RAM used after training: %dMB", mem.used // (1024 * 1024))
+        except ImportError:
+            pass
+
+        sys.exit(0)
+    except Exception as e:
+        with open("crash_log.txt", "w") as f:
+            f.write(traceback.format_exc())
+        print("Fatal error occurred. See crash_log.txt")
         sys.exit(1)
-
-    # Step 8: Final resource report
-    logging.info("Training completed successfully.")
-
-    if torch.cuda.is_available():
-        free, total = torch.cuda.mem_get_info()
-        logging.info("GPU memory after training: free %dMB / total %dMB", free // 1024**2, total // 1024**2)
-
-    try:
-        import psutil
-        mem = psutil.virtual_memory()
-        logging.info("RAM used after training: %dMB", mem.used // (1024 * 1024))
-    except ImportError:
-        pass
-
-    sys.exit(0)
 
 # ---------------- Main GUI Application ----------------
 class YOLOTrainer(QWidget):
@@ -418,6 +454,30 @@ class YOLOTrainer(QWidget):
         logging.debug("Navigate: %d -> %d", prev, idx)
         self.stack.setCurrentIndex(idx)
 
+    def _handle_inmemory_toggle(self, checked: bool):
+        self.workers_input.setDisabled(checked)
+        self.pinmemory_checkbox.setDisabled(checked)
+        self.persistent_checkbox.setDisabled(checked)
+        self.prefetch_spinbox.setDisabled(checked)
+        self.cache_checkbox.setDisabled(checked)  # ← Add this line
+
+        msg = "Disabled because In-Memory Dataset is enabled (forces workers=0)"
+        if checked:
+            self.workers_input.setToolTip(msg)
+            self.pinmemory_checkbox.setToolTip(msg)
+            self.persistent_checkbox.setToolTip(msg)
+            self.prefetch_spinbox.setToolTip(msg)
+            self.cache_checkbox.setToolTip(msg)  # ← Optional: Add tooltip
+        else:
+            self.workers_input.setToolTip("")
+            self.pinmemory_checkbox.setToolTip("")
+            self.persistent_checkbox.setToolTip("")
+            self.prefetch_spinbox.setToolTip("")
+            self.cache_checkbox.setToolTip("")
+
+        if hasattr(self, "inmemory_note_label"):
+            self.inmemory_note_label.setVisible(checked)
+
     def _init_page_zero(self):
         p = QWidget()
         l = QVBoxLayout()
@@ -443,7 +503,12 @@ class YOLOTrainer(QWidget):
         l.addLayout(pf_h)
 
         self.inmemory_checkbox = QCheckBox("Use In‑Memory Dataset")
+        self.inmemory_checkbox.toggled.connect(self._handle_inmemory_toggle)
         l.addWidget(self.inmemory_checkbox)
+
+        self.inmemory_note_label = QLabel("Disables worker-related options to prevent crashes.")
+        self.inmemory_note_label.setStyleSheet("color: gray; font-size: 10pt; font-style: italic;")
+        l.addWidget(self.inmemory_note_label)
 
         self.augment_checkbox = QCheckBox("Enable Light Augmentation (RAM Only)")
         self.augment_checkbox.setChecked(False)  # Default OFF
@@ -532,6 +597,8 @@ class YOLOTrainer(QWidget):
         self.workers_input = self.create_spinbox("Workers:", 1, 999, 8, l)
         hname = QHBoxLayout(); hname.addWidget(QLabel("Experiment Name:"))
         self.name_input = QLineEdit("exp"); hname.addWidget(self.name_input); l.addLayout(hname)
+
+        self._handle_inmemory_toggle(self.inmemory_checkbox.isChecked())
 
         # Navigation
         nav = QHBoxLayout()
@@ -1065,16 +1132,44 @@ class YOLOTrainer(QWidget):
         # Step 3: Save current GUI settings
         self._save_settings()
 
+        # --- Warning: Light Augmentation + Data Augmentation both enabled ---
+        if self.inmemory_checkbox.isChecked() and self.augment_checkbox.isChecked():
+            # Check if any YOLO augment params are non-zero
+            yolo_aug_params = [
+                self.hsv_h_input.value(),
+                self.hsv_s_input.value(),
+                self.hsv_v_input.value(),
+                self.degrees_input.value(),
+                self.translate_input.value(),
+                self.scale_input.value(),
+                self.shear_input.value(),
+                self.mosaic_input.value(),
+                self.mixup_input.value(),
+                self.copy_paste_input.value()
+            ]
+            if any(p > 0 for p in yolo_aug_params):
+                logging.warning("Both Light Augmentation (RAM) and YOLO Augmentations are enabled. This may lead to over-augmentation.")
+                QMessageBox.warning(self, "Warning",
+                    "Both 'Light Augmentation' (RAM only) and YOLO's data augmentations are enabled.\n"
+                    "This may cause excessive transformation of images.\n\n"
+                    "You can disable one of them in the settings if needed."
+                )
+
         # Step 4: Load back saved settings for reuse
         settings_path = os.path.join(self.output_dir, "settings.json")
         with open(settings_path, "r") as f:
             base_settings = json.load(f)
 
+        device_str = self.device_input.currentText()
+
         # Step 5: Get current script path
         if getattr(sys, 'frozen', False):
             script = os.path.join(sys._MEIPASS, 'GUI_Code.exe')
         else:
-            script = os.path.abspath(sys.argv[0])
+            if getattr(sys, 'frozen', False):
+                script = sys.executable
+            else:
+                script = os.path.abspath(sys.argv[0])
 
         self.training_processes = []
 
@@ -1181,8 +1276,13 @@ class YOLOTrainer(QWidget):
             # Step 9: Launch subprocess
             cmd = [sys.executable, script, "--train", cfg_path]
             try:
+                logfile_path = os.path.join(out_dir, "raw_subprocess_output.txt")
+                logfile = open(logfile_path, "w")
+
                 p = subprocess.Popen(
                     cmd,
+                    stdout=logfile,
+                    stderr=subprocess.STDOUT,
                     creationflags=subprocess.CREATE_NEW_CONSOLE,
                     env=env
                 )

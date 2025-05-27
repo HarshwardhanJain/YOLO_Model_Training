@@ -20,6 +20,7 @@ ZB-YOLO-Trainer-Installer/python-3.11.4-amd64.exe
 ZB-YOLO-Trainer-Installer/requirements.txt
 ZB-YOLO-Trainer-Installer/YOLO_Trainer_Installer.exe
 
+ZA-GUI-Script/__pycache__
 ZA-GUI-Script/logs/
 ZA-GUI-Script/build/
 ZA-GUI-Script/dist/
