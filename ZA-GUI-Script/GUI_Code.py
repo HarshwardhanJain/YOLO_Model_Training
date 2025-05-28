@@ -29,6 +29,22 @@ from PyQt6.QtGui import QIcon, QCloseEvent
 os.environ["YOLO_IGNORE_PERSISTENT_CACHE_ERRORS"] = "1"
 from ultralytics import YOLO
 
+import psutil
+
+# Ensures all spawned python/cmd child processes are killed cleanly at shutdown
+def kill_process_tree(pid):
+    try:
+        parent = psutil.Process(pid)
+        # Get all descendants, including the parent
+        descendants = parent.children(recursive=True) + [parent]
+        for proc in descendants:
+            try:
+                proc.kill()
+            except Exception as e:
+                logging.warning(f"Could not kill PID {proc.pid}: {e}")
+    except Exception as e:
+        logging.warning(f"Failed to kill process tree for PID {pid}: {e}")
+
 # Mapping of YAML models for each YOLO version
 YAML_MODELS = {
     "v8": [
@@ -145,7 +161,7 @@ os.makedirs(app_log_dir, exist_ok=True)
 app_log_file = os.path.join(app_log_dir, "app_gui.log")
 
 gui_handler = logging.handlers.RotatingFileHandler(
-    app_log_file, maxBytes=5*1024*1024, backupCount=3, encoding='utf-8'
+    app_log_file, mode="w", maxBytes=5*1024*1024, backupCount=3, encoding='utf-8'
 )
 gui_formatter = logging.Formatter(
     "%(asctime)s.%(msecs)03d [GUI] [%(levelname)s] %(message)s",
@@ -172,6 +188,7 @@ def safe_slot(fn):
 
 # ---------------- Training Worker ----------------
 def training_worker():
+    print("⚠️ training_worker() started")
     try:
         import os, sys, json, logging, torch, traceback
         from datetime import datetime
@@ -217,7 +234,7 @@ def training_worker():
 
         # Step 3: Setup logging
         os.makedirs(output_dir, exist_ok=True)
-        worker_log_path = os.path.join(output_dir, f"worker_{run_id}.log")
+        worker_log_path = config.get("log_path", os.path.join(output_dir, f"worker_{run_id}.log"))
 
         logging.basicConfig(
             level=logging.DEBUG,
@@ -347,7 +364,8 @@ def training_worker():
 
         sys.exit(0)
     except Exception as e:
-        with open("crash_log.txt", "w") as f:
+        crash_log_path = config.get("crash_log_path", os.path.join(output_dir, "logs", "crash.log"))
+        with open(crash_log_path, "w") as f:
             f.write(traceback.format_exc())
         print("Fatal error occurred. See crash_log.txt")
         sys.exit(1)
@@ -393,7 +411,36 @@ class YOLOTrainer(QWidget):
         self._setup_param_change_logging()
         self._load_last_output_dir()
         self._load_settings()
+
+        self._setup_logging()
+
         self.stack.setCurrentIndex(1)
+
+    def _setup_logging(self):
+        # Use the selected output_dir if available, else fallback to executable/code location
+        log_dir = os.path.join(self.output_dir, "logs") if self.output_dir else os.path.join(os.path.dirname(sys.executable if getattr(sys, 'frozen', False) else __file__), "logs")
+        os.makedirs(log_dir, exist_ok=True)
+        self.app_log_file = os.path.join(log_dir, "app_gui.log")
+        self.crash_log_file = os.path.join(log_dir, "crash_global.log")
+
+        # Remove any old handlers to avoid duplicate logs
+        root_logger = logging.getLogger()
+        if root_logger.hasHandlers():
+            root_logger.handlers.clear()
+
+        gui_handler = logging.handlers.RotatingFileHandler(
+            app_log_file, mode="w", maxBytes=5*1024*1024, backupCount=3, encoding='utf-8'
+        )
+        
+        gui_formatter = logging.Formatter(
+            "%(asctime)s.%(msecs)03d [GUI] [%(levelname)s] %(message)s",
+            datefmt="%Y-%m-%d %H:%M:%S"
+        )
+        gui_handler.setFormatter(gui_formatter)
+        root_logger.setLevel(logging.DEBUG)
+        root_logger.addHandler(gui_handler)
+        root_logger.addHandler(logging.StreamHandler(sys.stdout))
+        logging.getLogger("matplotlib").setLevel(logging.WARNING)
 
     def _on_model_type_changed(self):
         is_yaml = self.model_type_combo.currentIndex() == 1  # 0 = .pt, 1 = .yaml
@@ -700,7 +747,20 @@ class YOLOTrainer(QWidget):
         l.addWidget(self.output_label)
         b = QPushButton("Browse Output Dir"); b.clicked.connect(self._log_action(self.select_output_dir, "Browse Output Dir")); l.addWidget(b)
         b = QPushButton("Start Training"); b.clicked.connect(self._log_action(self.start_training, "Start Training")); l.addWidget(b)
-        b = QPushButton("Prev"); b.clicked.connect(lambda: self.go_to_page(5)); l.addWidget(b)
+        
+        nav = QHBoxLayout()
+        bprev = QPushButton("Prev")
+        bprev.clicked.connect(lambda: self.go_to_page(5))
+        nav.addWidget(bprev)
+
+        nav.addStretch()
+
+        bnext = QPushButton("Next")
+        bnext.clicked.connect(lambda: self.go_to_page(0))  # Go to Page 0
+        nav.addWidget(bnext)
+
+        l.addLayout(nav)
+
         p.setLayout(l); self.stack.addWidget(p)
 
     # Helper to log actions (ignore any signal args)
@@ -1028,6 +1088,7 @@ class YOLOTrainer(QWidget):
             logging.warning("Failed to load settings: %s", e)
 
         # Clean shutdown with log save
+
     @safe_slot
     def closeEvent(self, event: QCloseEvent):
         # ——— Prompt to save logs ———
@@ -1046,7 +1107,7 @@ class YOLOTrainer(QWidget):
             )
             if save_path:
                 try:
-                    with open(app_log_file, "r", encoding="utf-8") as src, \
+                    with open(self.app_log_file, "r", encoding="utf-8") as src, \
                         open(save_path, "w", encoding="utf-8") as dst:
                         dst.write(src.read())
                     logging.info("GUI logs saved to %s", save_path)
@@ -1057,12 +1118,11 @@ class YOLOTrainer(QWidget):
         if hasattr(self, "training_processes"):
             for p in self.training_processes:
                 if p.poll() is None:  # process is still running
-                    logging.info("Terminating training process PID %s", p.pid)
+                    logging.info("Killing process tree for PID %s", p.pid)
                     try:
-                        p.terminate()
-                        p.wait(timeout=5)
+                        kill_process_tree(p.pid)
                     except Exception as e:
-                        logging.warning("Failed to terminate process PID %s: %s", p.pid, e)
+                        logging.warning("Failed to kill process tree PID %s: %s", p.pid, e)
         else:
             logging.info("No training processes to terminate.")
         
@@ -1077,6 +1137,14 @@ class YOLOTrainer(QWidget):
 
         # ——— Accept close ———
         event.accept()
+
+    def get_unique_log_path(self, directory, base_name="train", extension=".log"):
+        i = 1
+        while True:
+            path = os.path.join(directory, f"{base_name}_{i}{extension}")
+            if not os.path.exists(path):
+                return path
+            i += 1
 
     @safe_slot
     def start_training(self):
@@ -1164,18 +1232,28 @@ class YOLOTrainer(QWidget):
 
         # Step 5: Get current script path
         if getattr(sys, 'frozen', False):
-            script = os.path.join(sys._MEIPASS, 'GUI_Code.exe')
+            # When running as EXE
+            script = sys.executable
         else:
-            if getattr(sys, 'frozen', False):
-                script = sys.executable
-            else:
-                script = os.path.abspath(sys.argv[0])
+            # When running as .py script
+            script = os.path.abspath(sys.argv[0])
 
         self.training_processes = []
 
         # Step 6: Launch one process per model
         for idx, model_path in enumerate(self.model_paths, start=1):
-            # Auto-config based on Scratch vs Pretrained
+            # Determine output and logs dirs
+            out_dir = os.path.join(self.output_dir, f"output_model_{idx}")
+            os.makedirs(out_dir, exist_ok=True)
+            logs_dir = os.path.join(out_dir, "logs")
+            os.makedirs(logs_dir, exist_ok=True)
+
+            # Always create run_id
+            run_id = datetime.now().strftime("%Y%m%d_%H%M%S_%f") + f"_model{idx}"
+            # Always create log_path
+            log_path = self.get_unique_log_path(logs_dir, base_name=f"train_{os.path.splitext(os.path.basename(model_path))[0]}", extension=".log")
+
+            # Handle YAML and PT models
             if self.model_type_combo.currentText().endswith("yaml"):
                 model_path_name = os.path.basename(model_path)
                 yaml_model_name = os.path.splitext(model_path_name)[0]
@@ -1183,9 +1261,10 @@ class YOLOTrainer(QWidget):
                 version = self.yolo_version_combo.currentText()
                 model_path_full = f"ultralytics/cfg/models/{version}/{model_path_name}"
 
+                # YAML-specific run_id (optional: append model name for clarity)
                 run_id = datetime.now().strftime("%Y%m%d_%H%M%S_%f") + f"_{yaml_model_name}"
-                out_dir = os.path.join(self.output_dir, f"output_{yaml_model_name}")
-                os.makedirs(out_dir, exist_ok=True)
+                # Overwrite log_path if you want a different pattern
+                log_path = self.get_unique_log_path(logs_dir, base_name=f"train_{yaml_model_name}", extension=".log")
 
                 yaml_path = os.path.join(out_dir, "config.yaml")
                 with open(yaml_path, "w") as f:
@@ -1201,23 +1280,15 @@ class YOLOTrainer(QWidget):
                     "model_path": model_path_full,
                     "yaml_path": yaml_path,
                     "run_id": run_id,
-                    "log_path": os.path.join(out_dir, f"train_{run_id}.log"),
+                    "log_path": log_path,
+                    "crash_log_path": os.path.join(logs_dir, "crash.log"),
                     "device": device_str
                 })
 
                 cfg_path = os.path.join(out_dir, "train_config.json")
                 with open(cfg_path, "w") as f:
                     json.dump(cfg, f, indent=2)
-
             else:
-                if not model_path.endswith(".pt"):
-                    logging.warning("Skipping invalid model file: %s", model_path)
-                    continue
-
-                run_id = datetime.now().strftime("%Y%m%d_%H%M%S_%f") + f"_model{idx}"
-                out_dir = os.path.join(self.output_dir, f"output_model_{idx}")
-                os.makedirs(out_dir, exist_ok=True)
-
                 yaml_path = os.path.join(out_dir, "config.yaml")
                 with open(yaml_path, "w") as f:
                     yaml.safe_dump({
@@ -1232,7 +1303,8 @@ class YOLOTrainer(QWidget):
                     "model_path": model_path,
                     "yaml_path": yaml_path,
                     "run_id": run_id,
-                    "log_path": os.path.join(out_dir, f"train_{run_id}.log"),
+                    "log_path": log_path,
+                    "crash_log_path": os.path.join(logs_dir, "crash.log"),
                     "device": device_str
                 })
 
@@ -1240,49 +1312,24 @@ class YOLOTrainer(QWidget):
                 with open(cfg_path, "w") as f:
                     json.dump(cfg, f, indent=2)
 
-            gpu = assignments[idx - 1]
-            device_str = f"cuda:{gpu}" if gpu is not None else "cpu"
-            run_id = datetime.now().strftime("%Y%m%d_%H%M%S_%f") + f"_model{idx}"
-            out_dir = os.path.join(self.output_dir, f"output_model_{idx}")
-            os.makedirs(out_dir, exist_ok=True)
-
-            # Step 7: Create dataset yaml
-            yaml_path = os.path.join(out_dir, "config.yaml")
-            with open(yaml_path, "w") as f:
-                yaml.safe_dump({
-                    "path": self.dataset_path,
-                    "train": self.train_path,
-                    "val": self.val_path,
-                    "names": self.class_names
-                }, f)
-
-            # Step 8: Build config for training
-            cfg = base_settings.copy()
-            cfg.update({
-                "model_path": model_path,
-                "yaml_path": yaml_path,
-                "run_id": run_id,
-                "log_path": os.path.join(out_dir, f"train_{run_id}.log"),
-                "device": device_str
-            })
-
-            cfg_path = os.path.join(out_dir, "train_config.json")
-            with open(cfg_path, "w") as f:
-                json.dump(cfg, f, indent=2)
-
             env = os.environ.copy()
             env["YOLO_CACHE_DIR"] = os.path.join(out_dir, "cache")
 
-            # Step 9: Launch subprocess
-            cmd = [sys.executable, script, "--train", cfg_path]
+            # Step 9: Launch subprocess in new CMD window
+            cmd_str = f'"{sys.executable}" "{script}" --train "{cfg_path}"'
+            logging.info("Launching subprocess: %s", cmd_str)
             try:
-                logfile_path = os.path.join(out_dir, "raw_subprocess_output.txt")
-                logfile = open(logfile_path, "w")
-
+                logging.info("sys.executable = %s", sys.executable)
+                logging.info("script = %s", script)
+                if not os.path.exists(script):
+                    logging.error("Script does not exist at path: %s", script)
                 p = subprocess.Popen(
-                    cmd,
-                    stdout=logfile,
-                    stderr=subprocess.STDOUT,
+                    [
+                        sys.executable,
+                        script,
+                        "--train",
+                        cfg_path
+                    ],
                     creationflags=subprocess.CREATE_NEW_CONSOLE,
                     env=env
                 )
@@ -1298,6 +1345,15 @@ class YOLOTrainer(QWidget):
 if __name__ == "__main__":
     from multiprocessing import freeze_support
     freeze_support()
+
+    # Global crash log for the main process (not per-run)
+    base_path = os.path.dirname(sys.executable if getattr(sys, 'frozen', False) else __file__)
+    main_log_dir = os.path.join(base_path, "logs")
+    os.makedirs(main_log_dir, exist_ok=True)
+    main_crash_log_file = os.path.join(main_log_dir, "crash_global.log")
+
+    with open(main_crash_log_file, "a") as f:
+        f.write(f"Arguments: {sys.argv}\n")
 
     if "--train" in sys.argv:
         training_worker()
