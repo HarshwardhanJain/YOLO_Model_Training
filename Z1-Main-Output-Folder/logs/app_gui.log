@@ -1,0 +1,29 @@
+2025-05-28 16:53:01.168 [GUI] [DEBUG] Navigate: 1 -> 0
+2025-05-28 16:53:01.977 [GUI] [DEBUG] Navigate: 0 -> 6
+2025-05-28 16:53:03.151 [GUI] [DEBUG] Start Training
+2025-05-28 16:53:04.211 [GUI] [INFO] Saved settings.json
+2025-05-28 16:53:04.218 [GUI] [ERROR] Exception in start_training:
+Traceback (most recent call last):
+  File "d:\Seminar Research - Sem 6th\YOLOv8\ZA-GUI-Script\GUI_Code.py", line 181, in wrapper
+    return fn(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^
+  File "d:\Seminar Research - Sem 6th\YOLOv8\ZA-GUI-Script\GUI_Code.py", line 1304, in start_training
+    "run_id": run_id,
+              ^^^^^^
+UnboundLocalError: cannot access local variable 'log_path' where it is not associated with a value
+
+2025-05-28 16:57:58.413 [GUI] [DEBUG] Navigate: 1 -> 0
+2025-05-28 16:57:59.216 [GUI] [DEBUG] Navigate: 0 -> 6
+2025-05-28 16:58:00.249 [GUI] [DEBUG] Start Training
+2025-05-28 16:58:00.866 [GUI] [INFO] Saved settings.json
+2025-05-28 16:58:00.885 [GUI] [INFO] Launching subprocess: "C:\Users\Jain\AppData\Local\Programs\Python\Python311\python.exe" "d:\Seminar Research - Sem 6th\YOLOv8\ZA-GUI-Script\GUI_Code.py" --train "D:/Seminar Research - Sem 6th/YOLOv8/Z1-Main-Output-Folder\output_model_1\train_config.json"
+2025-05-28 16:58:00.886 [GUI] [INFO] sys.executable = C:\Users\Jain\AppData\Local\Programs\Python\Python311\python.exe
+2025-05-28 16:58:00.886 [GUI] [INFO] script = d:\Seminar Research - Sem 6th\YOLOv8\ZA-GUI-Script\GUI_Code.py
+2025-05-28 16:58:00.895 [GUI] [INFO] Started training process: 20250528_165800_869487_model1 [device cuda]
+2025-05-28 16:58:02.136 [GUI] [INFO] Launching subprocess: "C:\Users\Jain\AppData\Local\Programs\Python\Python311\python.exe" "d:\Seminar Research - Sem 6th\YOLOv8\ZA-GUI-Script\GUI_Code.py" --train "D:/Seminar Research - Sem 6th/YOLOv8/Z1-Main-Output-Folder\output_model_2\train_config.json"
+2025-05-28 16:58:02.136 [GUI] [INFO] sys.executable = C:\Users\Jain\AppData\Local\Programs\Python\Python311\python.exe
+2025-05-28 16:58:02.137 [GUI] [INFO] script = d:\Seminar Research - Sem 6th\YOLOv8\ZA-GUI-Script\GUI_Code.py
+2025-05-28 16:58:02.151 [GUI] [INFO] Started training process: 20250528_165802_101299_model2 [device cuda]
+2025-05-28 16:58:02.960 [GUI] [INFO] All training jobs launched.
+2025-05-28 16:59:01.959 [GUI] [INFO] Killing process tree for PID 18104
+2025-05-28 16:59:01.968 [GUI] [INFO] Killing process tree for PID 4664

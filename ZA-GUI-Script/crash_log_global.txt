@@ -1,0 +1,3 @@
+Arguments: ['GUI_Code.py']
+Arguments: ['D:\\Seminar Research - Sem 6th\\YOLOv8\\ZA-GUI-Script\\GUI_Code.py', '--train', 'D:/Seminar Research - Sem 6th/YOLOv8/Z1-Main-Output-Folder\\output_model_1\\train_config.json']
+Arguments: ['D:\\Seminar Research - Sem 6th\\YOLOv8\\ZA-GUI-Script\\GUI_Code.py', '--train', 'D:/Seminar Research - Sem 6th/YOLOv8/Z1-Main-Output-Folder\\output_model_2\\train_config.json']

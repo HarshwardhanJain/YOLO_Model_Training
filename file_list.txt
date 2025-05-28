@@ -1,5 +1,4 @@
 D:\Seminar Research - Sem 6th\YOLOv8
-D:\Seminar Research - Sem 6th\YOLOv8\crash_log_global.txt
 D:\Seminar Research - Sem 6th\YOLOv8\file_list.txt
 D:\Seminar Research - Sem 6th\YOLOv8\last_output_dir.txt
 D:\Seminar Research - Sem 6th\YOLOv8\List_Absolute_Paths.py
@@ -26,14 +25,18 @@ D:\Seminar Research - Sem 6th\YOLOv8\Z-Main\yolov8n.pt
 D:\Seminar Research - Sem 6th\YOLOv8\Z-Main\yolov8s.pt
 D:\Seminar Research - Sem 6th\YOLOv8\Z1-Main-Output-Folder
 D:\Seminar Research - Sem 6th\YOLOv8\Z1-Main-Output-Folder\settings.json
+D:\Seminar Research - Sem 6th\YOLOv8\Z1-Main-Output-Folder\logs
+D:\Seminar Research - Sem 6th\YOLOv8\Z1-Main-Output-Folder\logs\app_gui.log
 D:\Seminar Research - Sem 6th\YOLOv8\Z1-Main-Output-Folder\output_model_1
 D:\Seminar Research - Sem 6th\YOLOv8\Z1-Main-Output-Folder\output_model_1\config.yaml
 D:\Seminar Research - Sem 6th\YOLOv8\Z1-Main-Output-Folder\output_model_1\train_config.json
 D:\Seminar Research - Sem 6th\YOLOv8\Z1-Main-Output-Folder\output_model_1\train_yolov8n_1.log
+D:\Seminar Research - Sem 6th\YOLOv8\Z1-Main-Output-Folder\output_model_1\logs
 D:\Seminar Research - Sem 6th\YOLOv8\Z1-Main-Output-Folder\output_model_2
 D:\Seminar Research - Sem 6th\YOLOv8\Z1-Main-Output-Folder\output_model_2\config.yaml
 D:\Seminar Research - Sem 6th\YOLOv8\Z1-Main-Output-Folder\output_model_2\train_config.json
 D:\Seminar Research - Sem 6th\YOLOv8\Z1-Main-Output-Folder\output_model_2\train_yolov8s_1.log
+D:\Seminar Research - Sem 6th\YOLOv8\Z1-Main-Output-Folder\output_model_2\logs
 D:\Seminar Research - Sem 6th\YOLOv8\ZA-GUI-Script
 D:\Seminar Research - Sem 6th\YOLOv8\ZA-GUI-Script\crash_log_global.txt
 D:\Seminar Research - Sem 6th\YOLOv8\ZA-GUI-Script\GUI_Code.py
