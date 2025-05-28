@@ -11,7 +11,9 @@ W-Smaller-Dataset/
 yolo11n.pt
 yolo11m.pt
 
-Z1-Main-Output-Folder/
+Z1-Main-Output-Folder\output_model_1\runs
+
+Z1-Main-Output-Folder\output_model_2\runs
 
 yolo_env
 
