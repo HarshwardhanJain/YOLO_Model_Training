@@ -61,7 +61,7 @@
   "anchors": null,
   "model_path": "D:/Seminar Research - Sem 6th/YOLOv8/Z-Main/yolov8s.pt",
   "yaml_path": "D:/Seminar Research - Sem 6th/YOLOv8/Z1-Main-Output-Folder\\output_model_2\\config.yaml",
-  "run_id": "20250528_174524_146132_model2",
+  "run_id": "20250528_175801_285318_model2",
   "log_path": "D:/Seminar Research - Sem 6th/YOLOv8/Z1-Main-Output-Folder\\output_model_2\\logs\\train_yolov8s_1.log",
   "crash_log_path": "D:/Seminar Research - Sem 6th/YOLOv8/Z1-Main-Output-Folder\\output_model_2\\logs\\crash.log"
 }
