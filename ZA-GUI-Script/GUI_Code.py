@@ -299,6 +299,7 @@ def training_worker():
 
         if dataloader_args.get("num_workers", 1) == 0:
             dataloader_args.pop("prefetch_factor", None)  # remove if it exists
+            dataloader_args["persistent_workers"] = False
 
         valid_yolo_keys = {
             "epochs", "imgsz", "batch", "device", "name", "workers",
@@ -1346,6 +1347,7 @@ class YOLOTrainer(QWidget):
                 p = subprocess.Popen(
                     [
                         sys.executable,
+                        "-u",  # unbuffered output
                         script,
                         "--train",
                         cfg_path
