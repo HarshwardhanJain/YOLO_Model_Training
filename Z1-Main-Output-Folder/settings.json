@@ -14,16 +14,16 @@
   "dataset_path": "D:/Seminar Research - Sem 6th/YOLOv8/W-Smaller-Dataset",
   "train_path": "D:/Seminar Research - Sem 6th/YOLOv8/W-Smaller-Dataset/images/train",
   "val_path": "D:/Seminar Research - Sem 6th/YOLOv8/W-Smaller-Dataset/images/val",
-  "classes": [
-    "D00",
-    "D01",
-    "D10",
-    "D11",
-    "D20",
-    "D40",
-    "D43",
-    "D44"
-  ],
+  "classes": {
+    "0": "D00",
+    "1": "D01",
+    "2": "D10",
+    "3": "D11",
+    "4": "D20",
+    "5": "D40",
+    "6": "D43",
+    "7": "D44"
+  },
   "epochs": 20,
   "imgsz": 640,
   "batch": 8,

@@ -14,16 +14,16 @@
   "dataset_path": "D:/Seminar Research - Sem 6th/YOLOv8/W-Smaller-Dataset",
   "train_path": "D:/Seminar Research - Sem 6th/YOLOv8/W-Smaller-Dataset/images/train",
   "val_path": "D:/Seminar Research - Sem 6th/YOLOv8/W-Smaller-Dataset/images/val",
-  "classes": [
-    "D00",
-    "D01",
-    "D10",
-    "D11",
-    "D20",
-    "D40",
-    "D43",
-    "D44"
-  ],
+  "classes": {
+    "0": "D00",
+    "1": "D01",
+    "2": "D10",
+    "3": "D11",
+    "4": "D20",
+    "5": "D40",
+    "6": "D43",
+    "7": "D44"
+  },
   "epochs": 20,
   "imgsz": 640,
   "batch": 8,
@@ -61,7 +61,7 @@
   "anchors": null,
   "model_path": "D:/Seminar Research - Sem 6th/YOLOv8/Z-Main/yolov8s.pt",
   "yaml_path": "D:/Seminar Research - Sem 6th/YOLOv8/Z1-Main-Output-Folder\\output_model_2\\config.yaml",
-  "run_id": "20250612_172956_440536_model2",
-  "log_path": "D:/Seminar Research - Sem 6th/YOLOv8/Z1-Main-Output-Folder\\output_model_2\\logs\\train_yolov8s_2.log",
+  "run_id": "20250612_175857_207280_model2",
+  "log_path": "D:/Seminar Research - Sem 6th/YOLOv8/Z1-Main-Output-Folder\\output_model_2\\logs\\train_yolov8s_3.log",
   "crash_log_path": "D:/Seminar Research - Sem 6th/YOLOv8/Z1-Main-Output-Folder\\output_model_2\\logs\\crash.log"
 }

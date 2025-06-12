@@ -906,7 +906,9 @@ class YOLOTrainer(QWidget):
     def add_class(self):
         name = self.class_input.text().strip()
         if name and name not in self.class_names.values():
-            idx = max(self.class_names.keys(), default=-1) + 1
+            idx = 0
+            while idx in self.class_names:
+                idx += 1
             self.class_names[idx] = name
             self.class_list.addItem(f"{idx}: {name}")
             self.class_input.clear()
@@ -920,12 +922,11 @@ class YOLOTrainer(QWidget):
         idx = int(item.text().split(":")[0])
         name = self.class_names.pop(idx)
         self.class_list.takeItem(self.class_list.row(item))
-        # Reindex
-        self.class_names = {i: n for i, n in enumerate(self.class_names.values())}
-        self.class_list.clear()
-        for i, n in self.class_names.items():
-            self.class_list.addItem(f"{i}: {n}")
         logging.info("Removed class %d: %s", idx, name)
+        # No reindexing, just update the list
+        self.class_list.clear()
+        for i in sorted(self.class_names):
+            self.class_list.addItem(f"{i}: {self.class_names[i]}")
 
     # Saving/loading settings
     def _save_last_output_dir(self):
@@ -951,6 +952,8 @@ class YOLOTrainer(QWidget):
     def _save_settings(self):
         if not self.output_dir:
             return
+        import tempfile  # Keep this inside the method for clarity
+
         os.makedirs(self.output_dir, exist_ok=True)
         settings = {
             "cache": self.cache_checkbox.isChecked(),
@@ -965,7 +968,7 @@ class YOLOTrainer(QWidget):
             "dataset_path": self.dataset_path,
             "train_path": self.train_path,
             "val_path": self.val_path,
-            "classes": list(self.class_names.values()),
+            "classes": self.class_names,
             "epochs": self.epochs_input.value(),
             "imgsz": int(self.imgsz_input.currentText()),
             "batch": self.batch_input.value(),
@@ -1002,10 +1005,16 @@ class YOLOTrainer(QWidget):
             "width_multiple": self.width_input.value(),
             "anchors": json.loads(self.anchors_input.text())
         }
+
+        settings_path = os.path.join(self.output_dir, "settings.json")
         for attempt in range(3):
             try:
-                with open(os.path.join(self.output_dir, "settings.json"), "w", encoding="utf-8") as f:
-                    json.dump(settings, f, indent=2)
+                # Write to a temp file first
+                with tempfile.NamedTemporaryFile("w", delete=False, dir=self.output_dir, encoding="utf-8") as tmpfile:
+                    json.dump(settings, tmpfile, indent=2)
+                    tmpname = tmpfile.name
+                # Atomically replace
+                os.replace(tmpname, settings_path)
                 logging.info("Saved settings.json")
                 break
             except Exception as e:
@@ -1036,7 +1045,12 @@ class YOLOTrainer(QWidget):
             self.dataset_path = s.get("dataset_path")
             self.train_path = s.get("train_path")
             self.val_path = s.get("val_path")
-            self.class_names = {i: n for i, n in enumerate(s.get("classes", []))}
+            # handle both list (legacy) and dict
+            loaded_classes = s.get("classes", {})
+            if isinstance(loaded_classes, dict):
+                self.class_names = {int(i): n for i, n in loaded_classes.items()}
+            else:
+                self.class_names = {i: n for i, n in enumerate(loaded_classes)}
             self.class_list.clear()
             for i, n in self.class_names.items():
                 self.class_list.addItem(f"{i}: {n}")
