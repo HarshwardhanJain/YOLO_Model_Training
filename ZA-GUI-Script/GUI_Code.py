@@ -27,7 +27,6 @@ from PyQt6.QtWidgets import (
 from PyQt6.QtGui import QIcon, QCloseEvent
 
 os.environ["YOLO_IGNORE_PERSISTENT_CACHE_ERRORS"] = "1"
-from ultralytics import YOLO
 
 import psutil
 
