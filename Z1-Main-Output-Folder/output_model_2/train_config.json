@@ -27,7 +27,7 @@
   "epochs": 20,
   "imgsz": 640,
   "batch": 8,
-  "device": "cuda",
+  "device": "cuda:0",
   "workers": 1,
   "name": "exp",
   "lr0": 0.01,
@@ -61,7 +61,7 @@
   "anchors": null,
   "model_path": "D:/Seminar Research - Sem 6th/YOLOv8/Z-Main/yolov8s.pt",
   "yaml_path": "D:/Seminar Research - Sem 6th/YOLOv8/Z1-Main-Output-Folder\\output_model_2\\config.yaml",
-  "run_id": "20250612_171609_564280_model2",
-  "log_path": "D:/Seminar Research - Sem 6th/YOLOv8/Z1-Main-Output-Folder\\output_model_2\\logs\\train_yolov8s_1.log",
+  "run_id": "20250612_172956_440536_model2",
+  "log_path": "D:/Seminar Research - Sem 6th/YOLOv8/Z1-Main-Output-Folder\\output_model_2\\logs\\train_yolov8s_2.log",
   "crash_log_path": "D:/Seminar Research - Sem 6th/YOLOv8/Z1-Main-Output-Folder\\output_model_2\\logs\\crash.log"
 }

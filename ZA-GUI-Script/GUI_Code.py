@@ -251,8 +251,17 @@ def training_worker():
         # Step 4: Setup device (GPU / CPU)
         device_str = config.get("device", "cpu")
         if device_str.startswith("cuda") and torch.cuda.is_available():
+            # Accept "cuda" as alias for "cuda:0"
+            if device_str == "cuda":
+                gpu_idx = 0
+            elif ":" in device_str:
+                try:
+                    gpu_idx = int(device_str.split(":", 1)[1])
+                except Exception:
+                    gpu_idx = 0
+            else:
+                gpu_idx = 0
             try:
-                gpu_idx = int(device_str.split(":", 1)[1])
                 torch.cuda.set_device(gpu_idx)
                 free, total = torch.cuda.mem_get_info(gpu_idx)
                 logging.info("Using GPU %d (free %dMB)", gpu_idx, free // 1024**2)
@@ -1254,16 +1263,15 @@ class YOLOTrainer(QWidget):
             log_path = self.get_unique_log_path(logs_dir, base_name=f"train_{os.path.splitext(os.path.basename(model_path))[0]}", extension=".log")
 
             # Handle YAML and PT models
+            assigned_gpu = assignments[idx-1] if n_gpus else None
+
             if self.model_type_combo.currentText().endswith("yaml"):
                 model_path_name = os.path.basename(model_path)
                 yaml_model_name = os.path.splitext(model_path_name)[0]
-
                 version = self.yolo_version_combo.currentText()
                 model_path_full = f"ultralytics/cfg/models/{version}/{model_path_name}"
 
-                # YAML-specific run_id (optional: append model name for clarity)
                 run_id = datetime.now().strftime("%Y%m%d_%H%M%S_%f") + f"_{yaml_model_name}"
-                # Overwrite log_path if you want a different pattern
                 log_path = self.get_unique_log_path(logs_dir, base_name=f"train_{yaml_model_name}", extension=".log")
 
                 yaml_path = os.path.join(out_dir, "config.yaml")
@@ -1282,9 +1290,8 @@ class YOLOTrainer(QWidget):
                     "run_id": run_id,
                     "log_path": log_path,
                     "crash_log_path": os.path.join(logs_dir, "crash.log"),
-                    "device": device_str
+                    "device": f"cuda:{assigned_gpu}" if assigned_gpu is not None else "cpu"
                 })
-
                 cfg_path = os.path.join(out_dir, "train_config.json")
                 with open(cfg_path, "w") as f:
                     json.dump(cfg, f, indent=2)
@@ -1305,9 +1312,8 @@ class YOLOTrainer(QWidget):
                     "run_id": run_id,
                     "log_path": log_path,
                     "crash_log_path": os.path.join(logs_dir, "crash.log"),
-                    "device": device_str
+                    "device": f"cuda:{assigned_gpu}" if assigned_gpu is not None else "cpu"
                 })
-
                 cfg_path = os.path.join(out_dir, "train_config.json")
                 with open(cfg_path, "w") as f:
                     json.dump(cfg, f, indent=2)
