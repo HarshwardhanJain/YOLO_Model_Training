@@ -7,6 +7,6 @@ names:
   5: D40
   6: D43
   7: D44
-path: D:/Seminar Research - Sem 6th/YOLOv8/W-Smaller-Dataset
-train: D:/Seminar Research - Sem 6th/YOLOv8/W-Smaller-Dataset/images/train
-val: D:/Seminar Research - Sem 6th/YOLOv8/W-Smaller-Dataset/images/val
+path: D:/Seminar Research - Sem 6th/YOLO/W-Smaller-Dataset
+train: D:/Seminar Research - Sem 6th/YOLO/W-Smaller-Dataset/images/train
+val: D:/Seminar Research - Sem 6th/YOLO/W-Smaller-Dataset/images/val

@@ -1,19 +1,19 @@
 {
-  "cache": true,
-  "pin_memory": true,
-  "persistent_workers": true,
-  "prefetch_factor": 1,
+  "cache": false,
+  "pin_memory": false,
+  "persistent_workers": false,
+  "prefetch_factor": 2,
   "in_memory": true,
   "augment": false,
   "scratch_mode": false,
   "selected_version": "v8",
   "model_paths": [
-    "D:/Seminar Research - Sem 6th/YOLOv8/Z-Main/yolov8n.pt",
-    "D:/Seminar Research - Sem 6th/YOLOv8/Z-Main/yolov8s.pt"
+    "D:/Seminar Research - Sem 6th/YOLO-Quick-Setup/YOLOv8/yolov8n.pt",
+    "D:/Seminar Research - Sem 6th/YOLO-Quick-Setup/YOLOv8/yolov8s.pt"
   ],
-  "dataset_path": "D:/Seminar Research - Sem 6th/YOLOv8/W-Smaller-Dataset",
-  "train_path": "D:/Seminar Research - Sem 6th/YOLOv8/W-Smaller-Dataset/images/train",
-  "val_path": "D:/Seminar Research - Sem 6th/YOLOv8/W-Smaller-Dataset/images/val",
+  "dataset_path": "D:/Seminar Research - Sem 6th/YOLO/W-Smaller-Dataset",
+  "train_path": "D:/Seminar Research - Sem 6th/YOLO/W-Smaller-Dataset/images/train",
+  "val_path": "D:/Seminar Research - Sem 6th/YOLO/W-Smaller-Dataset/images/val",
   "classes": {
     "0": "D00",
     "1": "D01",
@@ -26,9 +26,9 @@
   },
   "epochs": 20,
   "imgsz": 640,
-  "batch": 8,
+  "batch": 16,
   "device": "cuda:0",
-  "workers": 2,
+  "workers": 8,
   "name": "exp",
   "lr0": 0.01,
   "lrf": 0.01,
@@ -58,10 +58,35 @@
   "max_det": 300,
   "depth_multiple": 0.33,
   "width_multiple": 0.5,
-  "anchors": null,
-  "model_path": "D:/Seminar Research - Sem 6th/YOLOv8/Z-Main/yolov8n.pt",
-  "yaml_path": "D:/Seminar Research - Sem 6th/YOLOv8/Z1-Main-Output-Folder\\output_model_1\\config.yaml",
-  "run_id": "20250612_183504_251689_model1",
-  "log_path": "D:/Seminar Research - Sem 6th/YOLOv8/Z1-Main-Output-Folder\\output_model_1\\logs\\train_yolov8n_2.log",
-  "crash_log_path": "D:/Seminar Research - Sem 6th/YOLOv8/Z1-Main-Output-Folder\\output_model_1\\logs\\crash.log"
+  "anchors": [
+    [
+      12,
+      16,
+      19,
+      36,
+      40,
+      28
+    ],
+    [
+      36,
+      75,
+      76,
+      55,
+      72,
+      146
+    ],
+    [
+      142,
+      110,
+      192,
+      243,
+      459,
+      401
+    ]
+  ],
+  "model_path": "D:/Seminar Research - Sem 6th/YOLO-Quick-Setup/YOLOv8/yolov8n.pt",
+  "yaml_path": "D:/Seminar Research - Sem 6th/YOLO/Z1-Main-Output-Folder\\output_model_1\\config.yaml",
+  "run_id": "20250613_233517_872361_model1",
+  "log_path": "D:/Seminar Research - Sem 6th/YOLO/Z1-Main-Output-Folder\\output_model_1\\logs\\train_yolov8n_3.log",
+  "crash_log_path": "D:/Seminar Research - Sem 6th/YOLO/Z1-Main-Output-Folder\\output_model_1\\logs\\crash.log"
 }
