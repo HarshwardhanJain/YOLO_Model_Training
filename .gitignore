@@ -1,15 +1,10 @@
 RDD2022/
 
-Test1/
-Test2/
-labels_XML/
-labels_XML-2/
 runs/
 
 W-Smaller-Dataset/
 
-yolo11n.pt
-yolo11m.pt
+
 
 Z1-Main-Output-Folder\output_model_1\runs
 
@@ -17,16 +12,18 @@ Z1-Main-Output-Folder\output_model_2\runs
 
 yolo_env
 
-ZB-YOLO-Trainer-Installer/GUI_Code.exe
-ZB-YOLO-Trainer-Installer/python-3.11.4-amd64.exe
-ZB-YOLO-Trainer-Installer/requirements.txt
-ZB-YOLO-Trainer-Installer/YOLO_Trainer_Installer.exe
-
 ZA-GUI-Script/__pycache__
 ZA-GUI-Script/logs/
 ZA-GUI-Script/build/
 ZA-GUI-Script/dist/
 ZA-GUI-Script/logs
+ZA-GUI-Script/yolo11n.pt
+
+ZB-YOLO-Trainer-Installer/GUI_Code.exe
+ZB-YOLO-Trainer-Installer/python-3.11.4-amd64.exe
+ZB-YOLO-Trainer-Installer/requirements.txt
+ZB-YOLO-Trainer-Installer/YOLO_Trainer_Installer.exe
+ZB-YOLO-Trainer-Installer/yolo11n.pt
 
 build/
 dist/
