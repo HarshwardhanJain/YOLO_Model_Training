@@ -64,5 +64,5 @@ def list_all_files_respecting_gitignore(root_dir, save_to_file=False, output_fil
     return all_paths
 
 # === Usage ===
-project_folder = r"D:\Seminar Research - Sem 6th\YOLOv8"
+project_folder = r"D:\Seminar Research - Sem 6th\YOLO"
 paths = list_all_files_respecting_gitignore(project_folder, save_to_file=True)
