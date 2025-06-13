@@ -86,7 +86,7 @@
   ],
   "model_path": "D:/Seminar Research - Sem 6th/YOLO-Quick-Setup/YOLOv8/yolov8s.pt",
   "yaml_path": "D:/Seminar Research - Sem 6th/YOLO/Z1-Main-Output-Folder\\output_model_2\\config.yaml",
-  "run_id": "20250614_004252_753336_model2",
-  "log_path": "D:/Seminar Research - Sem 6th/YOLO/Z1-Main-Output-Folder\\output_model_2\\logs\\train_yolov8s_1.log",
+  "run_id": "20250614_005351_768500_model2",
+  "log_path": "D:/Seminar Research - Sem 6th/YOLO/Z1-Main-Output-Folder\\output_model_2\\logs\\train_yolov8s_2.log",
   "crash_log_path": "D:/Seminar Research - Sem 6th/YOLO/Z1-Main-Output-Folder\\output_model_2\\logs\\crash.log"
 }

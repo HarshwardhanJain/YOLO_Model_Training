@@ -29,6 +29,7 @@ from PyQt6.QtGui import QIcon, QCloseEvent
 os.environ["YOLO_IGNORE_PERSISTENT_CACHE_ERRORS"] = "1"
 
 import psutil
+# ---------------- Global Configurations ----------------
 
 # Ensures all spawned python/cmd child processes are killed cleanly at shutdown
 def kill_process_tree(pid):
@@ -71,88 +72,6 @@ def resource_path(relative_path):
         base_path = os.path.dirname(__file__)
     return os.path.join(base_path, relative_path)
 
-# ---- In‑Memory Dataset Stub ----
-class InMemoryDataset(Dataset):
-    def __init__(self, yaml_path, augment=False):
-        print("[DEBUG] InMemoryDataset initializing...")
-        self.augment = augment
-        self.samples = []
-
-        # Load dataset YAML
-        try:
-            with open(yaml_path, "r") as f:
-                data_cfg = yaml.safe_load(f)
-        except Exception as e:
-            print("[ERROR] Failed to load YAML file:", e)
-            traceback.print_exc()
-            raise
-
-        base_path = Path(data_cfg["path"])
-        train_dir = base_path / data_cfg["train"]
-        label_dir = base_path / "labels" / "train"
-        class_names = data_cfg.get("names", {})
-
-        image_files = list(train_dir.glob("*.*"))
-        supported_formats = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
-        image_files = [img for img in image_files if img.suffix.lower() in supported_formats]
-        image_files = image_files[:50]  # Limit for debug
-
-        for idx, img_path in enumerate(image_files):
-            try:
-                img = Image.open(img_path).convert("RGB")
-                img_np = np.array(img)
-                print(f"[DEBUG] Loaded {img_path.name} with shape {img_np.shape}")
-            except Exception as e:
-                print(f"[ERROR] Failed to load image {img_path}: {e}")
-                traceback.print_exc()
-                continue
-
-            label_path = label_dir / (img_path.stem + ".txt")
-            labels = []
-            if label_path.exists():
-                try:
-                    with open(label_path, "r") as f:
-                        for line in f:
-                            labels.append([float(x) for x in line.strip().split()])
-                except Exception as e:
-                    print(f"[ERROR] Failed to load label {label_path}: {e}")
-                    traceback.print_exc()
-
-            self.samples.append((img_np, labels))
-
-        print(f"[DEBUG] Loaded {len(self.samples)} samples into RAM.")
-
-    def __len__(self):
-        return len(self.samples)
-
-    def __getitem__(self, idx):
-        try:
-            img, labels = self.samples[idx]
-            print(f"[DEBUG] __getitem__ idx={idx}, img.shape={img.shape}, labels={len(labels)}")
-
-            if self.augment:
-                img = Image.fromarray(img)
-
-                if random.random() < 0.5:
-                    img = img.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
-
-                if random.random() < 0.3:
-                    enhancer = ImageEnhance.Brightness(img)
-                    img = enhancer.enhance(random.uniform(0.7, 1.3))
-
-                if random.random() < 0.3:
-                    angle = random.uniform(-10, 10)
-                    img = img.rotate(angle, expand=True)
-
-                img = np.array(img)
-
-            return img, labels
-
-        except Exception as e:
-            print(f"[CRITICAL] __getitem__ failed at index {idx}: {e}")
-            traceback.print_exc()
-            raise
-
 # ---------------- GUI Logging Setup ----------------
 base_path = os.path.dirname(sys.executable if getattr(sys, 'frozen', False) else __file__)
 app_log_dir = os.path.join(base_path, "logs")
@@ -187,13 +106,13 @@ def safe_slot(fn):
 
 # ---------------- Training Worker ----------------
 def training_worker():
-    print("⚠️ training_worker() started")
+    print("[!] training_worker() started", flush=True)
     try:
         import os, sys, json, logging, torch, traceback
         from datetime import datetime
         from torch.utils.data import DataLoader
 
-        print(f"[Worker] Arguments received: {sys.argv}")
+        print(f"[Worker] Arguments received: {sys.argv}", flush=True)
 
         # Step 1: Parse arguments
         try:
@@ -211,21 +130,21 @@ def training_worker():
             with open("crash_log.txt", "w") as f:
                 f.write("[EARLY CRASH] Training process failed to start:\n")
                 f.write(traceback.format_exc())
-            print("Early fatal error occurred. See crash_log.txt")
+            print("Early fatal error occurred. See crash_log.txt", flush=True)
             sys.exit(1)
 
         if not os.path.isfile(config_path):
-            print(f"Error: Config file not found: {config_path}")
+            print(f"Error: Config file not found: {config_path}", flush=True)
             sys.exit(1)
 
-        print(f"[Worker] Loading training config: {config_path}")
+        print(f"[Worker] Loading training config: {config_path}", flush=True)
 
         # Step 2: Load configuration JSON
         try:
             with open(config_path, "r") as f:
                 config = json.load(f)
         except Exception as e:
-            print(f"Failed to load JSON config: {e}")
+            print(f"Failed to load JSON config: {e}", flush=True)
             sys.exit(1)
 
         run_id = config.get("run_id", datetime.now().strftime("%Y%m%d_%H%M%S_%f"))
@@ -241,7 +160,6 @@ def training_worker():
             datefmt="%Y-%m-%d %H:%M:%S",
             handlers=[
                 logging.FileHandler(worker_log_path, mode="w", encoding="utf-8"),
-                logging.StreamHandler(sys.stdout)
             ]
         )
 
@@ -326,7 +244,7 @@ def training_worker():
                 dataloader_args["num_workers"] = 0
                 logging.info("Forcing num_workers = 0 for InMemoryDataset")
 
-                from GUI_Code import InMemoryDataset
+                from in_memory_dataset import InMemoryDataset
                 dataset = InMemoryDataset(config["yaml_path"], augment=config.get("augment", False))
                 loader = DataLoader(
                     dataset,
@@ -376,7 +294,7 @@ def training_worker():
         crash_log_path = config.get("crash_log_path", os.path.join(output_dir, "logs", "crash.log"))
         with open(crash_log_path, "w") as f:
             f.write(traceback.format_exc())
-        print("Fatal error occurred. See crash_log.txt")
+        print("Fatal error occurred. See crash_log.txt", flush=True)
         sys.exit(1)
 
 # ---------------- Main GUI Application ----------------
@@ -1137,15 +1055,23 @@ class YOLOTrainer(QWidget):
                 except Exception as e:
                     QMessageBox.warning(self, "Error", f"Could not save logs: {e}")
 
-        # ——— Terminate training processes if any are still running ———
+        # Terminate training processes if any are still running
         if hasattr(self, "training_processes"):
             for p in self.training_processes:
-                if p.poll() is None:  # process is still running
+                if p.poll() is None:
                     logging.info("Killing process tree for PID %s", p.pid)
                     try:
                         kill_process_tree(p.pid)
                     except Exception as e:
                         logging.warning("Failed to kill process tree PID %s: %s", p.pid, e)
+            # Now close log handles
+            if hasattr(self, "training_log_handles"):
+                for log_file_handle in self.training_log_handles:
+                    try:
+                        log_file_handle.close()
+                    except Exception:
+                        pass
+                self.training_log_handles = []
         else:
             logging.info("No training processes to terminate.")
         
@@ -1265,75 +1191,64 @@ class YOLOTrainer(QWidget):
 
         # Step 6: Launch one process per model
         for idx, model_path in enumerate(self.model_paths, start=1):
-            # Determine output and logs dirs
             out_dir = os.path.join(self.output_dir, f"output_model_{idx}")
             os.makedirs(out_dir, exist_ok=True)
             logs_dir = os.path.join(out_dir, "logs")
             os.makedirs(logs_dir, exist_ok=True)
 
-            # Always create run_id
-            run_id = datetime.now().strftime("%Y%m%d_%H%M%S_%f") + f"_model{idx}"
-            # Always create log_path
-            log_path = self.get_unique_log_path(logs_dir, base_name=f"train_{os.path.splitext(os.path.basename(model_path))[0]}", extension=".log")
-
-            # Handle YAML and PT models
             assigned_gpu = assignments[idx-1] if n_gpus else None
 
-            if self.model_type_combo.currentText().endswith("yaml"):
+            is_yaml = self.model_type_combo.currentText().endswith("yaml")
+            if is_yaml:
                 model_path_name = os.path.basename(model_path)
                 yaml_model_name = os.path.splitext(model_path_name)[0]
                 version = self.yolo_version_combo.currentText()
                 model_path_full = f"ultralytics/cfg/models/{version}/{model_path_name}"
-
-                run_id = datetime.now().strftime("%Y%m%d_%H%M%S_%f") + f"_{yaml_model_name}"
-                log_path = self.get_unique_log_path(logs_dir, base_name=f"train_{yaml_model_name}", extension=".log")
-
-                yaml_path = os.path.join(out_dir, "config.yaml")
-                with open(yaml_path, "w") as f:
-                    yaml.safe_dump({
-                        "path": self.dataset_path,
-                        "train": self.train_path,
-                        "val": self.val_path,
-                        "names": self.class_names
-                    }, f)
-
-                cfg = base_settings.copy()
-                cfg.update({
-                    "model_path": model_path_full,
-                    "yaml_path": yaml_path,
-                    "run_id": run_id,
-                    "log_path": log_path,
-                    "crash_log_path": os.path.join(logs_dir, "crash.log"),
-                    "device": f"cuda:{assigned_gpu}" if assigned_gpu is not None else "cpu"
-                })
-                cfg_path = os.path.join(out_dir, "train_config.json")
-                with open(cfg_path, "w") as f:
-                    json.dump(cfg, f, indent=2)
+                model_name = yaml_model_name
             else:
-                yaml_path = os.path.join(out_dir, "config.yaml")
-                with open(yaml_path, "w") as f:
-                    yaml.safe_dump({
-                        "path": self.dataset_path,
-                        "train": self.train_path,
-                        "val": self.val_path,
-                        "names": self.class_names
-                    }, f)
+                model_path_full = model_path
+                model_name = os.path.splitext(os.path.basename(model_path))[0]
 
-                cfg = base_settings.copy()
-                cfg.update({
-                    "model_path": model_path,
-                    "yaml_path": yaml_path,
-                    "run_id": run_id,
-                    "log_path": log_path,
-                    "crash_log_path": os.path.join(logs_dir, "crash.log"),
-                    "device": f"cuda:{assigned_gpu}" if assigned_gpu is not None else "cpu"
-                })
-                cfg_path = os.path.join(out_dir, "train_config.json")
-                with open(cfg_path, "w") as f:
-                    json.dump(cfg, f, indent=2)
+            run_id = datetime.now().strftime("%Y%m%d_%H%M%S_%f") + f"_{model_name}"
+            log_path = self.get_unique_log_path(logs_dir, base_name=f"train_{model_name}", extension=".log")
+
+            yaml_path = os.path.join(out_dir, "config.yaml")
+            with open(yaml_path, "w") as f:
+                yaml.safe_dump({
+                    "path": self.dataset_path,
+                    "train": self.train_path,
+                    "val": self.val_path,
+                    "names": self.class_names
+                }, f)
+
+            cfg = base_settings.copy()
+            cfg.update({
+                "model_path": model_path_full,
+                "yaml_path": yaml_path,
+                "run_id": run_id,
+                "log_path": log_path,
+                "crash_log_path": os.path.join(logs_dir, "crash.log"),
+                "device": f"cuda:{assigned_gpu}" if assigned_gpu is not None else "cpu",
+                "model_name": model_name,
+            })
+            cfg_path = os.path.join(out_dir, "train_config.json")
+            with open(cfg_path, "w") as f:
+                json.dump(cfg, f, indent=2)
 
             env = os.environ.copy()
             env["YOLO_CACHE_DIR"] = os.path.join(out_dir, "cache")
+            if assigned_gpu is not None:
+                env["CUDA_VISIBLE_DEVICES"] = str(assigned_gpu)
+                if n_gpus == 1 and len(self.model_paths) > 1:
+                    mem_frac = 1.0 / len(self.model_paths)
+                    # Device fraction: restrict each process to its "share"
+                    env["PYTORCH_CUDA_ALLOC_CONF"] = f"max_split_size_mb:128,garbage_collection_threshold:0.8,expandable_segments:True,device_fraction:{mem_frac:.2f}"
+                else:
+                    # Remove device_fraction if not needed
+                    env.pop("PYTORCH_CUDA_ALLOC_CONF", None)
+            else:
+                env["CUDA_VISIBLE_DEVICES"] = ""
+                env.pop("PYTORCH_CUDA_ALLOC_CONF", None)
 
             # Step 9: Launch subprocess in new CMD window
             cmd_str = f'"{sys.executable}" "{script}" --train "{cfg_path}"'
@@ -1343,6 +1258,8 @@ class YOLOTrainer(QWidget):
                 logging.info("script = %s", script)
                 if not os.path.exists(script):
                     logging.error("Script does not exist at path: %s", script)
+                
+                log_file_handle = open(log_path, "w", encoding="utf-8")
                 p = subprocess.Popen(
                     [
                         sys.executable,
@@ -1354,6 +1271,8 @@ class YOLOTrainer(QWidget):
                     creationflags=subprocess.CREATE_NEW_CONSOLE,
                     env=env
                 )
+                log_file_handle.flush()  # Ensure the log file is flushed immediately
+                logging.info("Process started with PID %s", p.pid)
                 self.training_processes.append(p)
                 logging.info("Started training process: %s [device %s]", run_id, device_str)
             except Exception as e:
