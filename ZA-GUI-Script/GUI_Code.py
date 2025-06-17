@@ -1,3 +1,5 @@
+# GUI_Code.py
+
 import random
 import numpy as np
 from PIL import Image, ImageEnhance
@@ -1116,35 +1118,25 @@ class YOLOTrainer(QWidget):
             QMessageBox.critical(self, "Error", f"Missing: {', '.join(missing)}")
             return
 
-        # Step 2: Detect available GPUs
-        try:
+        # Step 2: Detect available GPUs robustly (works on any machine)
+        def get_gpu_count():
             n_gpus = torch.cuda.device_count()
-            if n_gpus <= 1:
-                out = subprocess.check_output(
-                    ["nvidia-smi", "--query-gpu=index", "--format=csv,noheader"],
-                    stderr=subprocess.DEVNULL
-                ).decode().splitlines()
-                n_gpus = max(n_gpus, len(out))
-        except Exception:
-            n_gpus = 0
-
-        gpu_ids = list(range(n_gpus))
-        if n_gpus:
-            torch.cuda.empty_cache()
-            frees = []
-            for i in gpu_ids:
+            if n_gpus <= 0:
                 try:
-                    f, _ = torch.cuda.mem_get_info(i)
+                    out = subprocess.check_output(
+                        ["nvidia-smi", "--query-gpu=index", "--format=csv,noheader"],
+                        stderr=subprocess.DEVNULL
+                    ).decode().splitlines()
+                    n_gpus = max(n_gpus, len(out))
                 except Exception:
-                    f = 0
-                frees.append((f, i))
-            frees.sort(reverse=True)
-            gpu_ids = [i for _, i in frees]
+                    n_gpus = 0
+            return n_gpus
 
-        assignments = [
-            gpu_ids[i % n_gpus] if n_gpus else None
-            for i in range(len(self.model_paths))
-        ]
+        n_gpus = get_gpu_count()
+        gpu_ids = list(range(n_gpus))
+
+        # Distribute jobs round-robin across all available GPUs
+        assignments = [gpu_ids[i % n_gpus] if n_gpus else None for i in range(len(self.model_paths))]
 
         # Step 3: Save current GUI settings
         self._save_settings()
@@ -1228,7 +1220,7 @@ class YOLOTrainer(QWidget):
                 "run_id": run_id,
                 "log_path": log_path,
                 "crash_log_path": os.path.join(logs_dir, "crash.log"),
-                "device": f"cuda:{assigned_gpu}" if assigned_gpu is not None else "cpu",
+                "device": "cuda:0" if assigned_gpu is not None else "cpu",
                 "model_name": model_name,
             })
             cfg_path = os.path.join(out_dir, "train_config.json")
@@ -1237,18 +1229,14 @@ class YOLOTrainer(QWidget):
 
             env = os.environ.copy()
             env["YOLO_CACHE_DIR"] = os.path.join(out_dir, "cache")
-            if assigned_gpu is not None:
+            if assigned_gpu is not None and n_gpus > 0:
                 env["CUDA_VISIBLE_DEVICES"] = str(assigned_gpu)
-                if n_gpus == 1 and len(self.model_paths) > 1:
-                    mem_frac = 1.0 / len(self.model_paths)
-                    # Device fraction: restrict each process to its "share"
-                    env["PYTORCH_CUDA_ALLOC_CONF"] = f"max_split_size_mb:128,garbage_collection_threshold:0.8,expandable_segments:True,device_fraction:{mem_frac:.2f}"
-                else:
-                    # Remove device_fraction if not needed
-                    env.pop("PYTORCH_CUDA_ALLOC_CONF", None)
+                # Do NOT set PYTORCH_CUDA_ALLOC_CONF with device_fraction (causes error in PyTorch >= 2.x)
+                env.pop("PYTORCH_CUDA_ALLOC_CONF", None)
             else:
                 env["CUDA_VISIBLE_DEVICES"] = ""
                 env.pop("PYTORCH_CUDA_ALLOC_CONF", None)
+                os.environ.pop("PYTORCH_CUDA_ALLOC_CONF", None)
 
             # Step 9: Launch subprocess in new CMD window
             cmd_str = f'"{sys.executable}" "{script}" --train "{cfg_path}"'

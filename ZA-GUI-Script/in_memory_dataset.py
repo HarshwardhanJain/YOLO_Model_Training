@@ -1,4 +1,5 @@
 # in_memory_dataset.py
+
 import random
 import numpy as np
 from PIL import Image, ImageEnhance
@@ -6,6 +7,7 @@ from torch.utils.data import Dataset
 from pathlib import Path
 import yaml
 import traceback
+import torch
 
 class InMemoryDataset(Dataset):
     def __init__(self, yaml_path, augment=False):
@@ -80,6 +82,18 @@ class InMemoryDataset(Dataset):
                     img = img.rotate(angle, expand=True)
 
                 img = np.array(img)
+
+            # Always convert img to torch.Tensor, (C, H, W), float32
+            if not isinstance(img, torch.Tensor):
+                img = torch.from_numpy(img).float()
+                if img.ndim == 3 and img.shape[2] in [1, 3]:
+                    img = img.permute(2, 0, 1)  # (C, H, W)
+
+            # Always convert labels to torch.Tensor, shape [N, 5] or [0, 5] if empty
+            if labels:
+                labels = torch.tensor(labels, dtype=torch.float32)
+            else:
+                labels = torch.zeros((0, 5), dtype=torch.float32)
 
             return img, labels
 
