@@ -28,6 +28,7 @@ datas += copy_metadata('wheel')
 datas += copy_metadata('PyQt6')
 datas += copy_metadata('psutil')
 datas += [('icon.ico', '.')]
+datas += [('in_memory_dataset.py', '.')]
 
 # === Submodules ===
 hiddenimports += collect_submodules('torch')
