@@ -1,11 +1,5 @@
 # GUI_Code.py
 
-import random
-import numpy as np
-from PIL import Image, ImageEnhance
-from torch.utils.data import Dataset
-from pathlib import Path
-
 import os
 import sys
 import json
@@ -24,7 +18,8 @@ from PyQt6.QtCore import Qt, QSettings
 from PyQt6.QtWidgets import (
     QApplication, QWidget, QVBoxLayout, QLabel, QPushButton, QFileDialog,
     QSpinBox, QDoubleSpinBox, QComboBox, QLineEdit, QStackedWidget,
-    QListWidget, QHBoxLayout, QMessageBox
+    QHBoxLayout, QMessageBox, QTableWidget, QTableWidgetItem, QHeaderView,
+    QAbstractItemView
 )
 from PyQt6.QtGui import QIcon, QCloseEvent
 
@@ -32,6 +27,96 @@ os.environ["YOLO_IGNORE_PERSISTENT_CACHE_ERRORS"] = "1"
 
 import psutil
 # ---------------- Global Configurations ----------------
+
+class ClassesWidget(QWidget):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        layout = QVBoxLayout(self)
+        layout.setSpacing(6)
+        layout.setContentsMargins(0, 0, 0, 0)
+
+        # Header & Add button
+        h = QHBoxLayout()
+        h.addWidget(QLabel("Classes (edit, add, or remove as needed):", alignment=Qt.AlignmentFlag.AlignLeft))
+        self.add_btn = QPushButton("Add Class")
+        self.add_btn.clicked.connect(self.add_class_row)
+        h.addStretch()
+        h.addWidget(self.add_btn)
+        layout.addLayout(h)
+
+        # Table setup
+        self.table = QTableWidget(0, 5, self)
+        self.table.setHorizontalHeaderLabels(["Index", "Class Name", "Weight", "Oversample", "Delete"])
+        self.table.verticalHeader().setVisible(False)
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.DoubleClicked | QAbstractItemView.EditTrigger.SelectedClicked)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        layout.addWidget(self.table)
+
+    def add_class_row(self, name="", weight="1.0", oversample="1.0"):
+        idx = self.table.rowCount()
+        self.table.insertRow(idx)
+
+        # Index cell (read-only)
+        idx_item = QTableWidgetItem(str(idx+1))
+        idx_item.setFlags(idx_item.flags() ^ Qt.ItemFlag.ItemIsEditable)
+        self.table.setItem(idx, 0, idx_item)
+
+        # Class Name cell
+        name_item = QTableWidgetItem(name)
+        self.table.setItem(idx, 1, name_item)
+
+        # Weight cell
+        w_item = QTableWidgetItem(str(weight))
+        self.table.setItem(idx, 2, w_item)
+
+        # Oversample cell
+        o_item = QTableWidgetItem(str(oversample))
+        self.table.setItem(idx, 3, o_item)
+
+        # Delete button cell
+        del_btn = QPushButton("🗑️")
+        del_btn.clicked.connect(lambda: self.remove_class_row(idx))
+        self.table.setCellWidget(idx, 4, del_btn)
+
+    def remove_class_row(self, row):
+        self.table.removeRow(row)
+        self.update_indexes()
+
+    def update_indexes(self):
+        for i in range(self.table.rowCount()):
+            idx_item = QTableWidgetItem(str(i+1))
+            idx_item.setFlags(idx_item.flags() ^ Qt.ItemFlag.ItemIsEditable)
+            self.table.setItem(i, 0, idx_item)
+            # Update delete button callback
+            del_btn = QPushButton("🗑️")
+            del_btn.clicked.connect(lambda _, row=i: self.remove_class_row(row))
+            self.table.setCellWidget(i, 4, del_btn)
+
+    def get_classes(self):
+        """Return all classes as a list of dicts"""
+        out = []
+        for i in range(self.table.rowCount()):
+            out.append({
+                "index": i+1,
+                "name": self.table.item(i, 1).text(),
+                "weight": float(self.table.item(i, 2).text()),
+                "oversample": float(self.table.item(i, 3).text())
+            })
+        return out
+    
+    def clear(self):
+        self.table.setRowCount(0)
+
+    def set_classes(self, class_list):
+        self.clear()
+        for entry in class_list:
+            self.add_class_row(
+                entry.get("name", ""),
+                entry.get("weight", 1.0),
+                entry.get("oversample", 1.0),
+            )
 
 # Ensures all spawned python/cmd child processes are killed cleanly at shutdown
 def kill_process_tree(pid):
@@ -145,6 +230,10 @@ def training_worker():
         try:
             with open(config_path, "r") as f:
                 config = json.load(f)
+                class_info = config.get("classes", [])
+                class_weights = [entry.get("weight", 1.0) for entry in class_info]
+                class_oversample = [entry.get("oversample", 1.0) for entry in class_info]
+                num_classes = len(class_info)
         except Exception as e:
             print(f"Failed to load JSON config: {e}", flush=True)
             sys.exit(1)
@@ -247,7 +336,7 @@ def training_worker():
                 logging.info("Forcing num_workers = 0 for InMemoryDataset")
 
                 from in_memory_dataset import InMemoryDataset
-                dataset = InMemoryDataset(config["yaml_path"], augment=config.get("augment", False))
+                dataset = InMemoryDataset(config["yaml_path"], class_info=config.get("classes", []), augment=config.get("augment", False))
                 loader = DataLoader(
                     dataset,
                     **dataloader_args
@@ -556,14 +645,9 @@ class YOLOTrainer(QWidget):
             l.addWidget(lbl)
             btn = QPushButton(text); btn.clicked.connect(self._log_action(handler, text)); l.addWidget(btn)
 
-        # Classes
-        l.addWidget(QLabel("Classes:"))
-        self.class_list = QListWidget(); l.addWidget(self.class_list)
-        self.class_input = QLineEdit(); l.addWidget(self.class_input)
-        h = QHBoxLayout()
-        b = QPushButton("Add Class"); b.clicked.connect(self._log_action(self.add_class, "Add Class")); h.addWidget(b)
-        b = QPushButton("Remove Class"); b.clicked.connect(self._log_action(self.remove_class, "Remove Class")); h.addWidget(b)
-        l.addLayout(h)
+        # Classes Table (Index, Name, Weight, Oversample)
+        self.classes_widget = ClassesWidget()
+        l.addWidget(self.classes_widget)
 
         # Basic Training Inputs
         self.epochs_input = self.create_spinbox("Epochs:", 1, 999, 300, l)
@@ -759,9 +843,8 @@ class YOLOTrainer(QWidget):
         if is_yaml:
             version = self.yolo_version_combo.currentText()
             yaml_model = self.model_yaml_combo.currentText()
-            model_path = os.path.join(
-                sys.executable if getattr(sys, 'frozen', False) else sys.prefix,
-                "Lib", "site-packages", "ultralytics", "cfg", "models", version, yaml_model
+            model_path = resource_path(
+                os.path.join("ultralytics", "cfg", "models", version, yaml_model)
             )
             if not os.path.exists(model_path):
                 QMessageBox.critical(self, "Error", f"Model not found:\n{model_path}")
@@ -821,33 +904,6 @@ class YOLOTrainer(QWidget):
         else:
             logging.info("Output directory selection canceled.")
 
-    # Class management
-    @safe_slot
-    def add_class(self):
-        name = self.class_input.text().strip()
-        if name and name not in self.class_names.values():
-            idx = 0
-            while idx in self.class_names:
-                idx += 1
-            self.class_names[idx] = name
-            self.class_list.addItem(f"{idx}: {name}")
-            self.class_input.clear()
-            logging.info("Added class %d: %s", idx, name)
-
-    @safe_slot
-    def remove_class(self):
-        item = self.class_list.currentItem()
-        if not item:
-            return
-        idx = int(item.text().split(":")[0])
-        name = self.class_names.pop(idx)
-        self.class_list.takeItem(self.class_list.row(item))
-        logging.info("Removed class %d: %s", idx, name)
-        # No reindexing, just update the list
-        self.class_list.clear()
-        for i in sorted(self.class_names):
-            self.class_list.addItem(f"{i}: {self.class_names[i]}")
-
     # Saving/loading settings
     def _save_last_output_dir(self):
         try:
@@ -888,7 +944,7 @@ class YOLOTrainer(QWidget):
             "dataset_path": self.dataset_path,
             "train_path": self.train_path,
             "val_path": self.val_path,
-            "classes": self.class_names,
+            "classes": self.classes_widget.get_classes(),
             "epochs": self.epochs_input.value(),
             "imgsz": int(self.imgsz_input.currentText()),
             "batch": self.batch_input.value(),
@@ -951,8 +1007,9 @@ class YOLOTrainer(QWidget):
             if not os.path.exists(path):
                 return
             s = json.load(open(path))
-
-            self.cache_checkbox.setChecked(s.get("cache", False))
+            if not isinstance(s, dict):
+                logging.warning("Settings file corrupted. Resetting to empty config.")
+                s = {}
             self.pinmemory_checkbox.setChecked(s.get("pin_memory", False))
             self.persistent_checkbox.setChecked(s.get("persistent_workers", False))
             self.prefetch_spinbox.setValue(s.get("prefetch_factor", 2))
@@ -966,14 +1023,7 @@ class YOLOTrainer(QWidget):
             self.train_path = s.get("train_path")
             self.val_path = s.get("val_path")
             # handle both list (legacy) and dict
-            loaded_classes = s.get("classes", {})
-            if isinstance(loaded_classes, dict):
-                self.class_names = {int(i): n for i, n in loaded_classes.items()}
-            else:
-                self.class_names = {i: n for i, n in enumerate(loaded_classes)}
-            self.class_list.clear()
-            for i, n in self.class_names.items():
-                self.class_list.addItem(f"{i}: {n}")
+            self.classes_widget.set_classes(s.get("classes", []))
 
             self.epochs_input.setValue(s.get("epochs", 300))
             self.imgsz_input.setCurrentText(str(s.get("imgsz", 640)))
@@ -1109,7 +1159,7 @@ class YOLOTrainer(QWidget):
             (self.dataset_path, "dataset folder"),
             (self.train_path, "train folder"),
             (self.val_path, "validation folder"),
-            (self.class_names, "classes"),
+            (self.classes_widget.get_classes(), "classes"),
             (self.output_dir, "output directory"),
         ]:
             if not attr:
@@ -1210,7 +1260,7 @@ class YOLOTrainer(QWidget):
                     "path": self.dataset_path,
                     "train": self.train_path,
                     "val": self.val_path,
-                    "names": self.class_names
+                    "names": [c["name"] for c in self.classes_widget.get_classes()]
                 }, f)
 
             cfg = base_settings.copy()
@@ -1222,6 +1272,7 @@ class YOLOTrainer(QWidget):
                 "crash_log_path": os.path.join(logs_dir, "crash.log"),
                 "device": "cuda:0" if assigned_gpu is not None else "cpu",
                 "model_name": model_name,
+                "classes": self.classes_widget.get_classes()
             })
             cfg_path = os.path.join(out_dir, "train_config.json")
             with open(cfg_path, "w") as f:
@@ -1247,7 +1298,6 @@ class YOLOTrainer(QWidget):
                 if not os.path.exists(script):
                     logging.error("Script does not exist at path: %s", script)
                 
-                log_file_handle = open(log_path, "w", encoding="utf-8")
                 p = subprocess.Popen(
                     [
                         sys.executable,
@@ -1259,7 +1309,6 @@ class YOLOTrainer(QWidget):
                     creationflags=subprocess.CREATE_NEW_CONSOLE,
                     env=env
                 )
-                log_file_handle.flush()  # Ensure the log file is flushed immediately
                 logging.info("Process started with PID %s", p.pid)
                 self.training_processes.append(p)
                 logging.info("Started training process: %s [device %s]", run_id, device_str)

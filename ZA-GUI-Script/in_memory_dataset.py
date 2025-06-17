@@ -10,10 +10,11 @@ import traceback
 import torch
 
 class InMemoryDataset(Dataset):
-    def __init__(self, yaml_path, augment=False):
+    def __init__(self, yaml_path, class_info=None, augment=False):
         print("[DEBUG] InMemoryDataset initializing...")
         self.augment = augment
         self.samples = []
+        self.class_info = class_info or []
 
         # Load dataset YAML
         try:

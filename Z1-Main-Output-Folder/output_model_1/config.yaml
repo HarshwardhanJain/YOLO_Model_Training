@@ -1,12 +1,12 @@
 names:
-  0: D00
-  1: D01
-  2: D10
-  3: D11
-  4: D20
-  5: D40
-  6: D43
-  7: D44
+- D00
+- D01
+- D10
+- D11
+- D20
+- D40
+- D43
+- D44
 path: D:/Seminar Research - Sem 6th/YOLO/W-Smaller-Dataset
 train: D:/Seminar Research - Sem 6th/YOLO/W-Smaller-Dataset/images/train
 val: D:/Seminar Research - Sem 6th/YOLO/W-Smaller-Dataset/images/val

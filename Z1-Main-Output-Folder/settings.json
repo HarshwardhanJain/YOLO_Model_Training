@@ -2,29 +2,68 @@
   "cache": false,
   "pin_memory": false,
   "persistent_workers": false,
-  "prefetch_factor": 2,
+  "prefetch_factor": 1,
   "in_memory": true,
   "augment": false,
   "scratch_mode": false,
   "selected_version": "v8",
   "model_paths": [
-    "D:/Seminar Research - Sem 6th/YOLO-Quick-Setup/YOLOv8/yolov8n.pt",
-    "D:/Seminar Research - Sem 6th/YOLO-Quick-Setup/YOLOv8/yolov8s.pt"
+    "D:/Seminar Research - Sem 6th/YOLO-Quick-Setup/YOLOv12/yolo12n.pt"
   ],
   "dataset_path": "D:/Seminar Research - Sem 6th/YOLO/W-Smaller-Dataset",
   "train_path": "D:/Seminar Research - Sem 6th/YOLO/W-Smaller-Dataset/images/train",
   "val_path": "D:/Seminar Research - Sem 6th/YOLO/W-Smaller-Dataset/images/val",
-  "classes": {
-    "0": "D00",
-    "1": "D01",
-    "2": "D10",
-    "3": "D11",
-    "4": "D20",
-    "5": "D40",
-    "6": "D43",
-    "7": "D44"
-  },
-  "epochs": 20,
+  "classes": [
+    {
+      "index": 1,
+      "name": "D00",
+      "weight": 1.0,
+      "oversample": 1.0
+    },
+    {
+      "index": 2,
+      "name": "D01",
+      "weight": 1.0,
+      "oversample": 1.0
+    },
+    {
+      "index": 3,
+      "name": "D10",
+      "weight": 1.0,
+      "oversample": 1.0
+    },
+    {
+      "index": 4,
+      "name": "D11",
+      "weight": 1.0,
+      "oversample": 1.0
+    },
+    {
+      "index": 5,
+      "name": "D20",
+      "weight": 1.0,
+      "oversample": 1.0
+    },
+    {
+      "index": 6,
+      "name": "D40",
+      "weight": 1.0,
+      "oversample": 1.0
+    },
+    {
+      "index": 7,
+      "name": "D43",
+      "weight": 1.0,
+      "oversample": 1.0
+    },
+    {
+      "index": 8,
+      "name": "D44",
+      "weight": 1.0,
+      "oversample": 1.0
+    }
+  ],
+  "epochs": 10,
   "imgsz": 640,
   "batch": 16,
   "device": "cuda",
