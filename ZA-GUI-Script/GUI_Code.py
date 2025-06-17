@@ -1274,6 +1274,23 @@ class YOLOTrainer(QWidget):
                 "model_name": model_name,
                 "classes": self.classes_widget.get_classes()
             })
+            # Force dataloader settings for in-memory
+            if self.inmemory_checkbox.isChecked():
+                cfg["workers"] = 0
+                cfg["pin_memory"] = False
+                cfg["persistent_workers"] = False
+                cfg["prefetch_factor"] = 2
+
+                # Optionally show info popup once per training
+                if not hasattr(self, "_inmemory_warned") or not self._inmemory_warned:
+                    QMessageBox.information(
+                        self,
+                        "Info: Ultralytics Limitation",
+                        "Ultralytics YOLO's official training API will still load images from disk. "
+                        "The 'In-Memory Dataset' option only sets workers=0 to avoid crashes. "
+                        "Full in-memory loading is only used with custom training scripts."
+                    )
+                    self._inmemory_warned = True
             cfg_path = os.path.join(out_dir, "train_config.json")
             with open(cfg_path, "w") as f:
                 json.dump(cfg, f, indent=2)
