@@ -29,11 +29,32 @@ datas += copy_metadata('PyQt6')
 datas += copy_metadata('psutil')
 datas += [('icon.ico', '.')]
 datas += [
-    ('ultralytics/cfg/models/v8/*.yaml', 'ultralytics/cfg/models/v8'),
-    ('ultralytics/cfg/models/v9/*.yaml', 'ultralytics/cfg/models/v9'),
-    ('ultralytics/cfg/models/v10/*.yaml', 'ultralytics/cfg/models/v10'),
-    ('ultralytics/cfg/models/v11/*.yaml', 'ultralytics/cfg/models/v11'),
-    ('ultralytics/cfg/models/v12/*.yaml', 'ultralytics/cfg/models/v12'),
+    # v8
+    ('ultralytics/cfg/models/v8/yolov8.yaml', 'ultralytics/cfg/models/v8'),
+    ('ultralytics/cfg/models/v8/yolov8-obb.yaml', 'ultralytics/cfg/models/v8'),
+
+    # v9
+    ('ultralytics/cfg/models/v9/yolov9c.yaml', 'ultralytics/cfg/models/v9'),
+    ('ultralytics/cfg/models/v9/yolov9e.yaml', 'ultralytics/cfg/models/v9'),
+    ('ultralytics/cfg/models/v9/yolov9m.yaml', 'ultralytics/cfg/models/v9'),
+    ('ultralytics/cfg/models/v9/yolov9s.yaml', 'ultralytics/cfg/models/v9'),
+    ('ultralytics/cfg/models/v9/yolov9t.yaml', 'ultralytics/cfg/models/v9'),
+
+    # v10
+    ('ultralytics/cfg/models/v10/yolov10b.yaml', 'ultralytics/cfg/models/v10'),
+    ('ultralytics/cfg/models/v10/yolov10l.yaml', 'ultralytics/cfg/models/v10'),
+    ('ultralytics/cfg/models/v10/yolov10m.yaml', 'ultralytics/cfg/models/v10'),
+    ('ultralytics/cfg/models/v10/yolov10n.yaml', 'ultralytics/cfg/models/v10'),
+    ('ultralytics/cfg/models/v10/yolov10s.yaml', 'ultralytics/cfg/models/v10'),
+    ('ultralytics/cfg/models/v10/yolov10x.yaml', 'ultralytics/cfg/models/v10'),
+
+    # v11
+    ('ultralytics/cfg/models/v11/yolo11.yaml', 'ultralytics/cfg/models/v11'),
+    ('ultralytics/cfg/models/v11/yolo11-obb.yaml', 'ultralytics/cfg/models/v11'),
+
+    # v12
+    ('ultralytics/cfg/models/v12/yolo12.yaml', 'ultralytics/cfg/models/v12'),
+    ('ultralytics/cfg/models/v12/yolo12-obb.yaml', 'ultralytics/cfg/models/v12'),
 ]
 
 # === Submodules ===
