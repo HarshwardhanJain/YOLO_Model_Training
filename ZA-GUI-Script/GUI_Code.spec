@@ -51,12 +51,12 @@ datas += [
     (sitepkg + r'\cfg\models\v10\yolov10x.yaml',   'ultralytics/cfg\models\v10'),
 
     # v11
-    (sitepkg + r'\cfg\models\v11\yolo11.yaml',     'ultralytics/cfg/models/v11'),
-    (sitepkg + r'\cfg\models\v11\yolo11-obb.yaml', 'ultralytics/cfg/models/v11'),
+    (sitepkg + r'\cfg\models\11\yolo11.yaml',     'ultralytics/cfg/models/11'),
+    (sitepkg + r'\cfg\models\11\yolo11-obb.yaml', 'ultralytics/cfg/models/11'),
 
     # v12
-    (sitepkg + r'\cfg\models\v12\yolo12.yaml',     'ultralytics/cfg/models/v12'),
-    (sitepkg + r'\cfg\models\v12\yolo12-obb.yaml', 'ultralytics/cfg\models\v12'),
+    (sitepkg + r'\cfg\models\12\yolo12.yaml',     'ultralytics/cfg/models/12'),
+    (sitepkg + r'\cfg\models\12\yolo12-obb.yaml', 'ultralytics/cfg\models\12'),
 ]
 
 # === Submodules ===
