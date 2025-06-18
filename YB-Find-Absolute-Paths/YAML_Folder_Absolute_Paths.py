@@ -17,7 +17,7 @@ def load_gitignore(root_dir):
 def is_inside_ignored(path, ignored):
     return any(path == ig or path.startswith(ig + os.sep) for ig in ignored)
 
-def list_all_files_respecting_gitignore(root_dir, save_to_file=False, output_file="file_list.txt"):
+def list_all_files_respecting_gitignore(root_dir, save_to_file=False, output_file=r"YB-Find-Absolute-Paths\yaml_files_list.txt"):
     all_paths = []
     ignored = load_gitignore(root_dir)
 
@@ -64,5 +64,5 @@ def list_all_files_respecting_gitignore(root_dir, save_to_file=False, output_fil
     return all_paths
 
 # === Usage ===
-project_folder = r"D:\Seminar Research - Sem 6th\YOLO"
+project_folder = r"C:\Users\Jain\AppData\Local\Programs\Python\Python311\Lib\site-packages\ultralytics\cfg\models"
 paths = list_all_files_respecting_gitignore(project_folder, save_to_file=True)

@@ -28,7 +28,13 @@ datas += copy_metadata('wheel')
 datas += copy_metadata('PyQt6')
 datas += copy_metadata('psutil')
 datas += [('icon.ico', '.')]
-datas += [('in_memory_dataset.py', '.')]
+datas += [
+    ('ultralytics/cfg/models/v8/*.yaml', 'ultralytics/cfg/models/v8'),
+    ('ultralytics/cfg/models/v9/*.yaml', 'ultralytics/cfg/models/v9'),
+    ('ultralytics/cfg/models/v10/*.yaml', 'ultralytics/cfg/models/v10'),
+    ('ultralytics/cfg/models/v11/*.yaml', 'ultralytics/cfg/models/v11'),
+    ('ultralytics/cfg/models/v12/*.yaml', 'ultralytics/cfg/models/v12'),
+]
 
 # === Submodules ===
 hiddenimports += collect_submodules('torch')
@@ -46,7 +52,7 @@ hiddenimports += tmp_ret[2]
 # === Analysis ===
 # Set the pathex to the folder containing your GUI script and icon.
 a = Analysis(
-    ['GUI_Code.py'],
+    ['GUI_Code.py', 'in_memory_dataset.py'],
     pathex=['D:\\Seminar Research - Sem 6th\\YOLOv8\\ZA-GUI-Script'],
     binaries=binaries,
     datas=datas,
