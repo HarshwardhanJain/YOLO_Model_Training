@@ -1320,7 +1320,7 @@ if __name__ == "__main__":
     os.makedirs(main_log_dir, exist_ok=True)
     main_crash_log_file = os.path.join(main_log_dir, "crash_global.log")
 
-    with open(main_crash_log_file, "a") as f:
+    with open(main_crash_log_file, "w") as f:
         f.write(f"Arguments: {sys.argv}\n")
 
     if "--train" in sys.argv:
