@@ -132,25 +132,6 @@ def kill_process_tree(pid):
     except Exception as e:
         logging.warning(f"Failed to kill process tree for PID {pid}: {e}")
 
-# Mapping of YAML models for each YOLO version
-YAML_MODELS = {
-    "v8": [
-        "yolov8.yaml", "yolov8-obb.yaml"
-    ],
-    "v9": [
-        "yolov9c.yaml", "yolov9e.yaml", "yolov9m.yaml", "yolov9s.yaml", "yolov9t.yaml"
-    ],
-    "v10": [
-        "yolov10b.yaml", "yolov10l.yaml", "yolov10m.yaml", "yolov10n.yaml", "yolov10s.yaml", "yolov10x.yaml"
-    ],
-    "v11": [
-        "yolo11.yaml", "yolo11-obb.yaml"
-    ],
-    "v12": [
-        "yolo12.yaml", "yolo12-obb.yaml"
-    ]
-}
-
 # ---------------- Helper for resource paths ----------------
 def resource_path(relative_path):
     try:
@@ -190,6 +171,32 @@ def safe_slot(fn):
                                  f"An unexpected error occurred in {fn.__name__}.\n"
                                  "Check logs for details.")
     return wrapper
+
+def setup_worker_logging(log_path):
+    import logging
+    import sys
+
+    logger = logging.getLogger()
+    logger.setLevel(logging.DEBUG)
+
+    # Remove existing handlers to prevent duplicate logs
+    if logger.hasHandlers():
+        logger.handlers.clear()
+
+    formatter = logging.Formatter(
+        "%(asctime)s.%(msecs)03d [Worker] [%(levelname)s] %(message)s",
+        datefmt="%Y-%m-%d %H:%M:%S"
+    )
+
+    # File handler (append mode)
+    fh = logging.FileHandler(log_path, mode="a", encoding="utf-8")
+    fh.setFormatter(formatter)
+    logger.addHandler(fh)
+
+    # Stream handler (CMD output)
+    sh = logging.StreamHandler(sys.stdout)
+    sh.setFormatter(formatter)
+    logger.addHandler(sh)
 
 # ---------------- Training Worker ----------------
 def training_worker():
@@ -244,15 +251,7 @@ def training_worker():
         # Step 3: Setup logging
         os.makedirs(output_dir, exist_ok=True)
         worker_log_path = config.get("log_path", os.path.join(output_dir, f"worker_{run_id}.log"))
-
-        logging.basicConfig(
-            level=logging.DEBUG,
-            format="%(asctime)s.%(msecs)03d [Worker] [%(levelname)s] %(message)s",
-            datefmt="%Y-%m-%d %H:%M:%S",
-            handlers=[
-                logging.FileHandler(worker_log_path, mode="w", encoding="utf-8"),
-            ]
-        )
+        setup_worker_logging(worker_log_path)
 
         logging.info("Worker started with config: %s", config_path)
 
@@ -382,10 +381,17 @@ def training_worker():
 
         sys.exit(0)
     except Exception as e:
-        crash_log_path = config.get("crash_log_path", os.path.join(output_dir, "logs", "crash.log"))
+        import traceback
+        print("==== EXCEPTION OCCURRED ====")
+        print(traceback.format_exc())
+        crash_log_path = os.path.join(os.path.dirname(sys.argv[0]), "fatal_crash.log")
+        try:
+            crash_log_path = config.get("crash_log_path", crash_log_path)
+        except Exception:
+            pass
         with open(crash_log_path, "w") as f:
             f.write(traceback.format_exc())
-        print("Fatal error occurred. See crash_log.txt", flush=True)
+        input("Press Enter to exit...")  # Keeps CMD open to read error
         sys.exit(1)
 
 # ---------------- Main GUI Application ----------------
@@ -420,6 +426,18 @@ class YOLOTrainer(QWidget):
         self.val_path = None
         self.class_names = {}
         self.output_dir = None
+
+        # ——— Load last model type index from home (default 0) ———
+        self.last_model_type_index = 0
+        try:
+            settings_fp = os.path.join(os.path.expanduser("~"), "last_model_type_index.txt")
+            if os.path.exists(settings_fp):
+                with open(settings_fp) as f:
+                    idx = int(f.read().strip())
+                    if 0 <= idx <= 1:
+                        self.last_model_type_index = idx
+        except Exception:
+            pass
 
         # ——— Build stacked pages ———
         self.stack = QStackedWidget()
@@ -462,29 +480,9 @@ class YOLOTrainer(QWidget):
 
     def _on_model_type_changed(self):
         is_yaml = self.model_type_combo.currentIndex() == 1  # 0 = .pt, 1 = .yaml
-
-        # YAML-specific controls
-        self.yolo_version_label.setVisible(is_yaml)
-        self.yolo_version_combo.setVisible(is_yaml)
-        self.model_yaml_label.setVisible(is_yaml)
-        self.model_yaml_combo.setVisible(is_yaml)
-
-        # PT-specific controls
-        self.browse_button.setVisible(not is_yaml)
-
-        # Always show model label
-        self.model_label.setVisible(True)
-        self.model_label.setText("Selected Model: Not selected")
         self.model_paths = []
-
-        # Populate YAML models if in .yaml mode
-        if is_yaml:
-            version = self.yolo_version_combo.currentText()
-            self.model_yaml_combo.clear()
-            self.model_yaml_combo.addItems(YAML_MODELS.get(version, []))
-            logging.info("Switched to: Train from scratch (.yaml)")
-        else:
-            logging.info("Switched to: Pretrained model (.pt)")
+        self.model_label.setText("Selected Model: Not selected")
+        logging.info("Switched to: %s", "From Scratch (.yaml)" if is_yaml else "Pretrained model (.pt)")
 
     # Helper widgets
     def create_spinbox(self, label, mn, mx, val, parent):
@@ -601,31 +599,10 @@ class YOLOTrainer(QWidget):
         # Model Type Dropdown
         self.model_type_combo = QComboBox()
         self.model_type_combo.addItems(["Pretrained (.pt)", "From Scratch (.yaml)"])
-        self.model_type_combo.setCurrentIndex(0)
+        self.model_type_combo.setCurrentIndex(getattr(self, "last_model_type_index", 0))
         self.model_type_combo.currentIndexChanged.connect(self._on_model_type_changed)
         l.addWidget(QLabel("Model Type:"))
         l.addWidget(self.model_type_combo)
-
-        # YOLO Version (visible only for .yaml mode)
-        hver = QHBoxLayout()
-        self.yolo_version_label = QLabel("YOLO Version:")
-        hver.addWidget(self.yolo_version_label)
-        self.yolo_version_combo = QComboBox()
-        self.yolo_version_combo.addItems(["v8", "v9", "v10", "v11", "v12"])
-        self.yolo_version_combo.setCurrentIndex(0)
-        self.yolo_version_combo.currentIndexChanged.connect(self._on_model_type_changed)
-        hver.addWidget(self.yolo_version_combo)
-        l.addLayout(hver)
-
-        # YAML Model Selection (replaces model size for .yaml files)
-        hyaml = QHBoxLayout()
-        self.model_yaml_combo = QComboBox()
-        self.model_yaml_combo.setVisible(False)
-        self.model_yaml_label = QLabel("YAML Model Type:")
-        self.model_yaml_label.setVisible(False)
-        hyaml.addWidget(self.model_yaml_label)
-        hyaml.addWidget(self.model_yaml_combo)
-        l.addLayout(hyaml)
 
         # Browse Model Button and Label
         self.model_label = QLabel("Selected Model: Not selected", alignment=Qt.AlignmentFlag.AlignCenter)
@@ -838,30 +815,20 @@ class YOLOTrainer(QWidget):
     # File/folder selectors
     @safe_slot
     def select_models(self, *_):
-        is_yaml = self.model_type_combo.currentText().endswith("yaml")
-
+        is_yaml = self.model_type_combo.currentIndex() == 1  # 0 = .pt, 1 = .yaml
         if is_yaml:
-            version = self.yolo_version_combo.currentText()
-            yaml_model = self.model_yaml_combo.currentText()
-            model_path = resource_path(
-                os.path.join("ultralytics", "cfg", "models", version, yaml_model)
-            )
-            if not os.path.exists(model_path):
-                QMessageBox.critical(self, "Error", f"Model not found:\n{model_path}")
-                return
-
-            self.model_paths = [model_path]
-            self.model_label.setText(f"Selected: {os.path.basename(model_path)}")
-            logging.info("Selected YAML model: %s", model_path)
-
+            # Allow selection of one or more YAML files
+            paths, _ = QFileDialog.getOpenFileNames(self, "Select YAML Models", "", "YOLO Model YAML (*.yaml)")
         else:
+            # Allow selection of one or more PT files
             paths, _ = QFileDialog.getOpenFileNames(self, "Select .pt Models", "", "YOLO Models (*.pt)")
-            if paths:
-                self.model_paths = paths
-                self.model_label.setText("Models: " + ", ".join(os.path.basename(p) for p in paths))
-                logging.info("Selected pretrained models: %s", paths)
-            else:
-                logging.info("Model selection canceled.")
+
+        if paths:
+            self.model_paths = paths
+            self.model_label.setText("Models: " + ", ".join(os.path.basename(p) for p in paths))
+            logging.info("Selected models: %s", paths)
+        else:
+            logging.info("Model selection canceled.")
 
     @safe_slot
     def select_dataset(self, *_):
@@ -926,6 +893,14 @@ class YOLOTrainer(QWidget):
             logging.warning("Failed to load last output dir: %s", e)
 
     def _save_settings(self):
+        # Save model type index to home for persistence
+        try:
+            settings_fp = os.path.join(os.path.expanduser("~"), "last_model_type_index.txt")
+            with open(settings_fp, "w") as f:
+                f.write(str(self.model_type_combo.currentIndex()))
+        except Exception as e:
+            logging.warning("Failed to save last_model_type_index: %s", e)
+
         if not self.output_dir:
             return
         import tempfile  # Keep this inside the method for clarity
@@ -939,7 +914,6 @@ class YOLOTrainer(QWidget):
             "in_memory": self.inmemory_checkbox.isChecked(),
             "augment": self.augment_checkbox.isChecked(),
             "scratch_mode": self.model_type_combo.currentText().endswith("yaml"),
-            "selected_version": self.yolo_version_combo.currentText(),
             "model_paths": self.model_paths,
             "dataset_path": self.dataset_path,
             "train_path": self.train_path,
@@ -979,7 +953,8 @@ class YOLOTrainer(QWidget):
             "max_det": self.max_det_input.value(),
             "depth_multiple": self.depth_input.value(),
             "width_multiple": self.width_input.value(),
-            "anchors": json.loads(self.anchors_input.text())
+            "anchors": json.loads(self.anchors_input.text()),
+            "last_model_type_index": self.model_type_combo.currentIndex(),
         }
 
         settings_path = os.path.join(self.output_dir, "settings.json")
@@ -1015,8 +990,8 @@ class YOLOTrainer(QWidget):
             self.prefetch_spinbox.setValue(s.get("prefetch_factor", 2))
             self.inmemory_checkbox.setChecked(s.get("in_memory", False))
             self.augment_checkbox.setChecked(s.get("augment", False))
-            if s.get("selected_version"):
-                self.yolo_version_combo.setCurrentText(s["selected_version"])
+            if "last_model_type_index" in s:
+                self.model_type_combo.setCurrentIndex(s["last_model_type_index"])
 
             self.model_paths = s.get("model_paths", [])
             self.dataset_path = s.get("dataset_path")
@@ -1244,8 +1219,7 @@ class YOLOTrainer(QWidget):
             if is_yaml:
                 model_path_name = os.path.basename(model_path)
                 yaml_model_name = os.path.splitext(model_path_name)[0]
-                version = self.yolo_version_combo.currentText()
-                model_path_full = f"ultralytics/cfg/models/{version}/{model_path_name}"
+                model_path_full = model_path
                 model_name = yaml_model_name
             else:
                 model_path_full = model_path
@@ -1318,7 +1292,7 @@ class YOLOTrainer(QWidget):
                 p = subprocess.Popen(
                     [
                         sys.executable,
-                        "-u",  # unbuffered output
+                        "-u",
                         script,
                         "--train",
                         cfg_path

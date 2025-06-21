@@ -6,9 +6,8 @@
   "in_memory": true,
   "augment": false,
   "scratch_mode": false,
-  "selected_version": "v8",
   "model_paths": [
-    "D:/Seminar Research - Sem 6th/YOLO-Quick-Setup/YOLOv12/yolo12n.pt"
+    "D:/Seminar Research - Sem 6th/YOLO-Quick-Setup/YOLOyaml/12/yolo12.yaml"
   ],
   "dataset_path": "D:/Seminar Research - Sem 6th/YOLO/W-Smaller-Dataset",
   "train_path": "D:/Seminar Research - Sem 6th/YOLO/W-Smaller-Dataset/images/train",
@@ -122,5 +121,6 @@
       459,
       401
     ]
-  ]
+  ],
+  "last_model_type_index": 1
 }
