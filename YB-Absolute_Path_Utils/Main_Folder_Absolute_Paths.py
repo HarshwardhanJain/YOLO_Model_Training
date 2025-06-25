@@ -17,7 +17,7 @@ def load_gitignore(root_dir):
 def is_inside_ignored(path, ignored):
     return any(path == ig or path.startswith(ig + os.sep) for ig in ignored)
 
-def list_all_files_respecting_gitignore(root_dir, save_to_file=False, output_file=r"YB-Find-Absolute-Paths\main_files_list.txt"):
+def list_all_files_respecting_gitignore(root_dir, save_to_file=False, output_file=r"YB-Absolute_Path_Utils\main_files_list.txt"):
     all_paths = []
     ignored = load_gitignore(root_dir)
 
@@ -30,12 +30,12 @@ def list_all_files_respecting_gitignore(root_dir, save_to_file=False, output_fil
 
         # Skip hidden dirs
         if os.path.basename(abs_dirpath).startswith('.'):
-            dirnames[:] = []  # Don't descend
+            dirnames[:] = []
             continue
 
         if abs_dirpath in ignored:
             all_paths.append(abs_dirpath)
-            dirnames[:] = []  # Don't go deeper
+            dirnames[:] = []
             continue
 
         if is_inside_ignored(abs_dirpath, ignored):
