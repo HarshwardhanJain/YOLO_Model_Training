@@ -1,22 +1,24 @@
+__pycache__/
+*.py[cod]
+
+yolo_env/
+
+build/
+dist/
+
+yolo11n.pt
+
 RDD2022/
-
 runs/
-
 W-Smaller-Dataset/
 
+Z1-Main-Output-Folder/output_model_1/runs/
+Z1-Main-Output-Folder/output_model_2/runs/
 
-
-Z1-Main-Output-Folder\output_model_1\runs
-
-Z1-Main-Output-Folder\output_model_2\runs
-
-yolo_env
-
-ZA-GUI-Script/__pycache__
+ZA-GUI-Script/__pycache__/
 ZA-GUI-Script/logs/
 ZA-GUI-Script/build/
 ZA-GUI-Script/dist/
-ZA-GUI-Script/logs
 ZA-GUI-Script/yolo11n.pt
 
 ZB-YOLO-Trainer-Installer/GUI_Code.exe
@@ -25,8 +27,4 @@ ZB-YOLO-Trainer-Installer/requirements.txt
 ZB-YOLO-Trainer-Installer/YOLO_Trainer_Installer.exe
 ZB-YOLO-Trainer-Installer/yolo11n.pt
 
-build/
-dist/
-yolo11n.pt
-
-ZC-Image-Predictions/videos
+ZC-Image-Predictions/videos/
