@@ -2,8 +2,6 @@ import os
 import shutil
 import cv2
 import albumentations as A
-import xml.etree.ElementTree as ET
-from tqdm import tqdm
 from concurrent.futures import ProcessPoolExecutor
 import functools
 
@@ -50,7 +48,7 @@ def parse_yolo_label(label_path):
 def save_yolo_label(label_path, labels):
     with open(label_path, 'w') as f:
         for cls_id, bbox in labels:
-            f.write(f"{cls_id} {' '.join(f'{x:.6f}' for x in bbox)}\n")
+            f.write(f"{int(cls_id)} {' '.join(f'{x:.6f}' for x in bbox)}\n")
 
 def augment_image_and_labels(img_path, label_path, output_img_path, output_label_path):
     img = cv2.imread(img_path)
