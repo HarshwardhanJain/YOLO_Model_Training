@@ -5,8 +5,11 @@ import threading
 import time
 
 # ==== Model and Input ====
-model = YOLO(r'D:\Seminar Research - Sem 6th\Second PC\YOLOTrainer\runs\detect\train5\weights\best.pt')
-cap = cv2.VideoCapture('http://191.168.1.19:8080/video')
+# model = YOLO(r'D:\Seminar Research - Sem 6th\Second PC\YOLOTrainer\runs\detect\train5\weights\best.pt')
+# cap = cv2.VideoCapture('http://191.168.1.19:8080/video')
+
+model = YOLO(r'E:\YOLO-Quick-Setup\YOLOTrainer\runs\detect\train5\weights\best.pt')
+cap = cv2.VideoCapture('http://10.0.1.3:8080/video')
 
 # ==== Output Directory ====
 output_dir = r"ZC-Image-Predictions\videos\Predicted\run3"

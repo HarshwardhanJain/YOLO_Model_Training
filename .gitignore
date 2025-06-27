@@ -30,3 +30,5 @@ ZB-YOLO-Trainer-Installer/yolo11n.pt
 ZC-Image-Predictions/videos/
 
 *.vscode/
+
+venv/

@@ -6,6 +6,7 @@ import torch
 
 def main():
     model_path = r'D:\Seminar Research - Sem 6th\Second PC\YOLOTrainer\runs\detect\train5\weights\best.pt'
+    # model_path = r'E:\YOLO-Quick-Setup\YOLOTrainer\runs\detect\train5\weights\best.pt'
     device = 'cuda' if torch.cuda.is_available() else 'cpu'
     print(f"Using device: {device}")
     model = YOLO(model_path)
@@ -16,6 +17,7 @@ def main():
 
     # Hardcoded Iriun Webcam device index - change this to your actual index
     IRIUN_DEVICE_INDEX = 1
+    # IRIUN_DEVICE_INDEX = 0
 
     cap = cv2.VideoCapture(IRIUN_DEVICE_INDEX)
     if not cap.isOpened():

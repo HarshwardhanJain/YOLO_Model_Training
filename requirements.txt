@@ -352,8 +352,6 @@ tensorflow-io-gcs-filesystem==0.31.0
 tensorflow-serving-api==2.16.1
 tensorflow_decision_forests==1.8.1
 tensorflowjs==4.22.0
-tensorrt @ file:///C:/Users/Jain/Downloads/TensorRT-10.10.0.31.Windows.win10.cuda-11.8/TensorRT-10.10.0.31/python/tensorrt-10.10.0.31-cp311-none-win_amd64.whl#sha256=2533ea86fbc700ba54993b94cbe8d04c76a865caaf52dd72d816772ed4231216
-tensorrt_dispatch @ file:///C:/Users/Jain/Downloads/TensorRT-10.10.0.31.Windows.win10.cuda-11.8/TensorRT-10.10.0.31/python/tensorrt_dispatch-10.10.0.31-cp311-none-win_amd64.whl#sha256=af0af3abd741e5cf323f43d29e00318a31d05f9efb395ae7a1462e228f68725c
 tensorstore==0.1.74
 termcolor==2.4.0
 terminado==0.18.1
@@ -370,13 +368,11 @@ toml==0.10.2
 tomli==2.2.1
 toolz==1.0.0
 torch==2.6.0+cu118
-torch2trt @ git+https://github.com/NVIDIA-AI-IOT/torch2trt.git@4e820ae31b4e35d59685935223b05b2e11d47b03
 torchaudio==2.6.0+cu118
 torchvision==0.21.0+cu118
 tornado==6.4.1
 tqdm==4.67.1
 traitlets==5.14.3
-transformers @ git+https://github.com/huggingface/transformers.git@fc8764c9a618add64c33e83720f974750bcd0978
 translate==3.6.1
 treescope==0.1.9
 trio==0.25.1
