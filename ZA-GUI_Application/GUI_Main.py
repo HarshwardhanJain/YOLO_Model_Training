@@ -334,7 +334,7 @@ def training_worker():
                 dataloader_args["num_workers"] = 0
                 logging.info("Forcing num_workers = 0 for InMemoryDataset")
 
-                from in_memory_dataset import InMemoryDataset
+                from InMemory_Dataset import InMemoryDataset
                 dataset = InMemoryDataset(config["yaml_path"], class_info=config.get("classes", []), augment=config.get("augment", False))
                 loader = DataLoader(
                     dataset,
@@ -1160,8 +1160,27 @@ class YOLOTrainer(QWidget):
         n_gpus = get_gpu_count()
         gpu_ids = list(range(n_gpus))
 
-        # Distribute jobs round-robin across all available GPUs
-        assignments = [gpu_ids[i % n_gpus] if n_gpus else None for i in range(len(self.model_paths))]
+        # --- Smart VRAM-aware GPU assignment --- #
+        import re
+        def get_gpu_vram_status():
+            """Returns a list of tuples: (gpu_index, free_MB, total_MB)"""
+            import subprocess
+            try:
+                result = subprocess.check_output(
+                    ['nvidia-smi', '--query-gpu=memory.free,memory.total', '--format=csv,noheader,nounits'],
+                    encoding='utf-8'
+                )
+                status = []
+                for idx, line in enumerate(result.strip().split('\n')):
+                    free, total = map(int, re.findall(r'\d+', line))
+                    status.append((idx, free, total))
+                return status
+            except Exception:
+                n_gpus = torch.cuda.device_count()
+                return [(i, 0, 0) for i in range(n_gpus)]
+
+        gpu_status = get_gpu_vram_status()  # [(gpu_idx, free_MB, total_MB), ...]
+        shadow_vram_free = {idx: free for idx, free, total in gpu_status}
 
         # Step 3: Save current GUI settings
         self._save_settings()
@@ -1213,7 +1232,16 @@ class YOLOTrainer(QWidget):
             logs_dir = os.path.join(out_dir, "logs")
             os.makedirs(logs_dir, exist_ok=True)
 
-            assigned_gpu = assignments[idx-1] if n_gpus else None
+            if n_gpus:
+                # Assign to GPU with max free VRAM (after current allocations)
+                best_gpu = max(shadow_vram_free, key=lambda k: shadow_vram_free[k])
+                assigned_gpu = best_gpu
+                # Reserve an estimated amount of VRAM for this job (tune as needed)
+                shadow_vram_free[best_gpu] -= 12000  # MB reserved per job, adjust as needed
+            else:
+                assigned_gpu = None
+
+            logging.info(f"Model {model_path} assigned to GPU {assigned_gpu} (estimated free after assign: {shadow_vram_free[assigned_gpu]} MB)")
 
             is_yaml = self.model_type_combo.currentText().endswith("yaml")
             if is_yaml:
