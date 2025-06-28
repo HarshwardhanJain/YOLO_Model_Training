@@ -44,10 +44,10 @@ def audit_yolo_flat(images_dir, labels_dir, split_name):
     print("="*60)
 
 # Example usage:
-train_images = r"D:\Seminar Research - Sem 6th\YOLO-Quick-Setup\New_Split_Augmented\train\images"
-train_labels = r"D:\Seminar Research - Sem 6th\YOLO-Quick-Setup\New_Split_Augmented\train\labels"
+train_images = r"D:\Seminar Research - Sem 6th\YOLO-Quick-Setup\New_Split_Dataset\train\images"
+train_labels = r"D:\Seminar Research - Sem 6th\YOLO-Quick-Setup\New_Split_Dataset\train\labels"
 audit_yolo_flat(train_images, train_labels, "train")
 
-val_images = r"D:\Seminar Research - Sem 6th\YOLO-Quick-Setup\New_Split_Augmented\val\images"
-val_labels = r"D:\Seminar Research - Sem 6th\YOLO-Quick-Setup\New_Split_Augmented\val\labels"
+val_images = r"D:\Seminar Research - Sem 6th\YOLO-Quick-Setup\New_Split_Dataset\val\images"
+val_labels = r"D:\Seminar Research - Sem 6th\YOLO-Quick-Setup\New_Split_Dataset\val\labels"
 audit_yolo_flat(val_images, val_labels, "val")

@@ -96,7 +96,7 @@ def count_images_and_annotations(root_dir):
             print(f"  {f}")
 
 def main():
-    dataset_root = r"D:\Seminar Research - Sem 6th\YOLO-Quick-Setup\New_Split_Dataset"
+    dataset_root = r"D:\Seminar Research - Sem 6th\YOLO-Quick-Setup\21431547\RDD2022_released_through_CRDDC2022\RDD2022"
     print(f"Auditing dataset at: {dataset_root}")
     count_images_and_annotations(dataset_root)
 
