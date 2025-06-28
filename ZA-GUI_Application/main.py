@@ -9,25 +9,20 @@ import logging
 import logging.handlers
 import subprocess
 import torch
-import traceback
 from datetime import datetime
-from torch.utils.data import Dataset
 from PyQt6.QtWidgets import (
     QApplication, QWidget, QVBoxLayout, QLabel, QPushButton,
     QFileDialog, QSpinBox, QDoubleSpinBox, QComboBox, QLineEdit,
-    QStackedWidget, QHBoxLayout, QMessageBox, QTableWidget, QTableWidgetItem,
-    QHeaderView, QAbstractItemView, QCheckBox
+    QStackedWidget, QHBoxLayout, QMessageBox, QCheckBox
 )
 from PyQt6.QtGui import QIcon, QCloseEvent
 from PyQt6.QtCore import Qt, QSettings
 
 from widgets.ClassesWidget import ClassesWidget
 from utils.process_utils import kill_process_tree, resource_path, safe_slot
-from utils.logging_utils import setup_worker_logging
 from trainer.training_worker import training_worker
 
 os.environ["YOLO_IGNORE_PERSISTENT_CACHE_ERRORS"] = "1"
-import psutil
 
 class YOLOTrainer(QWidget):
     def __init__(self):
