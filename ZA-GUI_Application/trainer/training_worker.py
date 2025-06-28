@@ -134,7 +134,7 @@ def training_worker():
                 dataloader_args["num_workers"] = 0
                 logging.info("Forcing num_workers = 0 for InMemoryDataset")
 
-                from InMemory_Dataset import InMemoryDataset
+                from datasets.in_memory_dataset import InMemoryDataset
                 dataset = InMemoryDataset(config["yaml_path"], class_info=config.get("classes", []), augment=config.get("augment", False))
                 loader = DataLoader(
                     dataset,

@@ -36,7 +36,6 @@ class YOLOTrainer(QWidget):
         self.setWindowTitle("YOLO Training UI")
         self.setGeometry(100, 100, 600, 800)
         icon_path = resource_path(r"icon.ico")
-        print("ICON PATH:", icon_path)
         if not os.path.isfile(icon_path):
             logging.error("Icon file not found: %s", icon_path)
         self.setWindowIcon(QIcon(icon_path))
@@ -998,7 +997,6 @@ if __name__ == "__main__":
 
         # 2) Then load your icon (now safe to create QPixmap)
         icon_path = resource_path(r"icon.ico")
-        print("ICON PATH:", icon_path)
         if not os.path.isfile(icon_path):
             logging.error("Icon file not found: %s", icon_path)
         icon = QIcon(icon_path)
