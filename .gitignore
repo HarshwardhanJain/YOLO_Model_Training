@@ -32,3 +32,5 @@ ZC-Image-Predictions/videos/
 *.vscode/
 
 venv/
+
+ZA-GUI_Application/logs

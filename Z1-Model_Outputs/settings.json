@@ -2,12 +2,12 @@
   "cache": false,
   "pin_memory": false,
   "persistent_workers": false,
-  "prefetch_factor": 1,
+  "prefetch_factor": 2,
   "in_memory": true,
   "augment": false,
   "scratch_mode": false,
   "model_paths": [
-    "D:/Seminar Research - Sem 6th/YOLO-Quick-Setup/YOLOyaml/12/yolo12.yaml"
+    "D:/Seminar Research - Sem 6th/YOLO/yolo11n.pt"
   ],
   "dataset_path": "D:/Seminar Research - Sem 6th/YOLO/W-Smaller-Dataset",
   "train_path": "D:/Seminar Research - Sem 6th/YOLO/W-Smaller-Dataset/images/train",
@@ -64,7 +64,7 @@
   ],
   "epochs": 10,
   "imgsz": 640,
-  "batch": 16,
+  "batch": 8,
   "device": "cuda",
   "workers": 8,
   "name": "exp",
@@ -122,5 +122,5 @@
       401
     ]
   ],
-  "last_model_type_index": 1
+  "last_model_type_index": 0
 }
