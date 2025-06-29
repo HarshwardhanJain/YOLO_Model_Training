@@ -3,6 +3,8 @@ import glob
 import random
 import xml.etree.ElementTree as ET
 import cv2
+from tqdm import tqdm
+import concurrent.futures
 
 def draw_boxes_and_show(img_path, xml_path, target_class):
     img = cv2.imread(img_path)
@@ -40,24 +42,47 @@ def find_image_by_name(dataset_root, base_name):
                 return os.path.join(root, file)
     return None
 
-def main():
-    root_dir = r"D:\Seminar Research - Sem 6th\YOLO-Quick-Setup\21431547\RDD2022_released_through_CRDDC2022\RDD2022"
+def get_all_xml_files(root_dir, countries):
     xml_files = []
-    countries = [d for d in os.listdir(root_dir) if os.path.isdir(os.path.join(root_dir, d))]
-    for country in countries:
+    for country in tqdm(countries, desc="Collecting XML files", unit="country"):
         xml_path = os.path.join(root_dir, country, country, "train", "annotations", "xmls")
         xml_files.extend(glob.glob(os.path.join(xml_path, "*.xml")))
-    class_to_files = {}
-    for xml_file in xml_files:
+    return xml_files
+
+def scan_classes_from_xml(xml_file):
+    try:
         tree = ET.parse(xml_file)
         root = tree.getroot()
+        classes = set()
         for obj in root.findall('object'):
             cls = obj.find('name').text
+            classes.add(cls)
+        return xml_file, classes
+    except Exception as e:
+        print(f"Error parsing {xml_file}: {e}")
+        return xml_file, set()
+
+def main():
+    root_dir = r"D:\Seminar Research - Sem 6th\YOLO-Quick-Setup\21431547\RDD2022_released_through_CRDDC2022\RDD2022"
+    countries = [d for d in os.listdir(root_dir) if os.path.isdir(os.path.join(root_dir, d))]
+
+    xml_files = get_all_xml_files(root_dir, countries)
+    print(f"\nFound {len(xml_files)} XML files.")
+
+    class_to_files = {}
+    print("Scanning classes in XML files... (parallelized)")
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=os.cpu_count() or 4) as executor:
+        results = list(tqdm(executor.map(scan_classes_from_xml, xml_files), total=len(xml_files), desc="Parsing XMLs", unit="file"))
+
+    for xml_file, classes in results:
+        for cls in classes:
             if cls not in class_to_files:
                 class_to_files[cls] = []
             class_to_files[cls].append(xml_file)
+
     class_list = sorted(class_to_files.keys())
-    print("Classes found:")
+    print("\nClasses found:")
     for i, cls in enumerate(class_list):
         print(f"{i}: {cls} (found in {len(class_to_files[cls])} files)")
     final_class_map = {}
