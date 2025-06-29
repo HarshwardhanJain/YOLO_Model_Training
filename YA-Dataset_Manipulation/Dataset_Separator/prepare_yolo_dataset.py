@@ -5,6 +5,7 @@ import xml.etree.ElementTree as ET
 from collections import Counter
 from sklearn.model_selection import train_test_split
 from tqdm import tqdm
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 CLASS_MAPPING = {
     "Block crack": "D00",
@@ -28,9 +29,32 @@ def parse_xml_for_classes(xml_path, class_mapping=None):
         class_names.append(cls_name)
     return class_names
 
+def dataset_item_from_xml(args):
+    xml_file, images_path, class_mapping = args
+    filename_no_ext = os.path.splitext(os.path.basename(xml_file))[0]
+    img_file = None
+    for ext in ['.jpg', '.jpeg', '.png', '.bmp']:
+        candidate = os.path.join(images_path, filename_no_ext + ext)
+        if os.path.exists(candidate):
+            img_file = candidate
+            break
+    if img_file is None:
+        return None
+
+    classes = parse_xml_for_classes(xml_file, class_mapping)
+    if len(classes) == 0:
+        return None  # No valid objects remain
+
+    return {
+        "image": img_file,
+        "xml": xml_file,
+        "classes": classes,
+    }
+
 def build_dataset_list(root_dir, class_mapping=None):
     dataset = []
     countries = [d for d in os.listdir(root_dir) if os.path.isdir(os.path.join(root_dir, d))]
+    xml_args = []
     for country in countries:
         train_path = os.path.join(root_dir, country, country, "train")
         annotations_path = os.path.join(train_path, "annotations", "xmls")
@@ -41,27 +65,13 @@ def build_dataset_list(root_dir, class_mapping=None):
             continue
 
         xml_files = glob.glob(os.path.join(annotations_path, "*.xml"))
+        for xml_file in xml_files:
+            xml_args.append((xml_file, images_path, class_mapping))
 
-        for xml_file in tqdm(xml_files, desc=f"XMLs {country}", leave=False):
-            filename_no_ext = os.path.splitext(os.path.basename(xml_file))[0]
-            img_file = None
-            for ext in ['.jpg', '.jpeg', '.png', '.bmp']:
-                candidate = os.path.join(images_path, filename_no_ext + ext)
-                if os.path.exists(candidate):
-                    img_file = candidate
-                    break
-            if img_file is None:
-                continue
+    with ThreadPoolExecutor(max_workers=os.cpu_count() or 4) as executor:
+        results = list(tqdm(executor.map(dataset_item_from_xml, xml_args), total=len(xml_args), desc="Parsing XMLs"))
 
-            classes = parse_xml_for_classes(xml_file, class_mapping)
-            if len(classes) == 0:
-                continue  # No valid objects remain
-
-            dataset.append({
-                "image": img_file,
-                "xml": xml_file,
-                "classes": classes,
-            })
+    dataset = [r for r in results if r is not None]
     return dataset
 
 def check_stratification_possible(strat_keys):
@@ -90,8 +100,55 @@ def stratified_split_dataset(dataset, train_ratio=0.8, random_seed=42):
             dataset, test_size=1-train_ratio, random_state=random_seed)
     return train_set, val_set
 
+def convert_xml_to_yolo(xml_path, label_path, class_to_idx, all_labels):
+    tree = ET.parse(xml_path)
+    root = tree.getroot()
+    size = root.find('size')
+    w = float(size.find('width').text)
+    h = float(size.find('height').text)
+
+    yolo_lines = []
+    for obj in root.findall('object'):
+        cls_name = obj.find('name').text
+        if cls_name in CLASS_MAPPING:
+            mapped = CLASS_MAPPING[cls_name]
+            if mapped is None:
+                continue
+            else:
+                cls_name = mapped
+        if cls_name not in class_to_idx:
+            continue
+        cls_id = class_to_idx[cls_name]
+        bbox = obj.find('bndbox')
+        xmin = float(bbox.find('xmin').text)
+        ymin = float(bbox.find('ymin').text)
+        xmax = float(bbox.find('xmax').text)
+        ymax = float(bbox.find('ymax').text)
+
+        x_center = ((xmin + xmax) / 2) / w
+        y_center = ((ymin + ymax) / 2) / h
+        box_width = (xmax - xmin) / w
+        box_height = (ymax - ymin) / h
+
+        yolo_lines.append(f"{cls_id} {x_center:.6f} {y_center:.6f} {box_width:.6f} {box_height:.6f}")
+        all_labels.append(cls_id)
+    if yolo_lines:
+        with open(label_path, 'w') as f:
+            f.write("\n".join(yolo_lines))
+        return True
+    return False
+
+def process_image_label(item, split_name, output_dir, class_to_idx, all_labels):
+    img_dst = os.path.join(output_dir, 'images', split_name, os.path.basename(item["image"]))
+    label_dst = os.path.join(output_dir, 'labels', split_name, os.path.splitext(os.path.basename(item["image"]))[0] + ".txt")
+    label_written = convert_xml_to_yolo(item["xml"], label_dst, class_to_idx, all_labels)
+    if label_written:
+        shutil.copy2(item["image"], img_dst)
+    else:
+        if os.path.exists(label_dst):
+            os.remove(label_dst)
+
 def copy_and_convert_to_yolo(train_set, val_set, output_dir):
-    # Collect all unique classes for YOLO mapping
     all_classes = set()
     for item in train_set + val_set:
         all_classes.update(item["classes"])
@@ -101,63 +158,30 @@ def copy_and_convert_to_yolo(train_set, val_set, output_dir):
     for i, cls in enumerate(class_list):
         print(f"  {i}: {cls}")
 
-    # Write class list to file
-    with open(os.path.join(output_dir, "classes.txt"), "w") as f:
+    # Write class list to file (in script's directory)
+    with open("classes.txt", "w") as f:
         for cls in class_list:
             f.write(f"{cls}\n")
 
-    def convert_xml_to_yolo(xml_path, label_path):
-        tree = ET.parse(xml_path)
-        root = tree.getroot()
-        size = root.find('size')
-        w = float(size.find('width').text)
-        h = float(size.find('height').text)
-
-        yolo_lines = []
-        for obj in root.findall('object'):
-            cls_name = obj.find('name').text
-            if cls_name in CLASS_MAPPING:
-                mapped = CLASS_MAPPING[cls_name]
-                if mapped is None:
-                    continue
-                else:
-                    cls_name = mapped
-            if cls_name not in class_to_idx:
-                continue
-            cls_id = class_to_idx[cls_name]
-            bbox = obj.find('bndbox')
-            xmin = float(bbox.find('xmin').text)
-            ymin = float(bbox.find('ymin').text)
-            xmax = float(bbox.find('xmax').text)
-            ymax = float(bbox.find('ymax').text)
-
-            x_center = ((xmin + xmax) / 2) / w
-            y_center = ((ymin + ymax) / 2) / h
-            box_width = (xmax - xmin) / w
-            box_height = (ymax - ymin) / h
-
-            yolo_lines.append(f"{cls_id} {x_center:.6f} {y_center:.6f} {box_width:.6f} {box_height:.6f}")
-
-        with open(label_path, 'w') as f:
-            f.write("\n".join(yolo_lines))
+    all_labels = []
 
     for split_name, split_set in zip(['train', 'val'], [train_set, val_set]):
-        for subfolder in ["images", "labels"]:
-            os.makedirs(os.path.join(output_dir, split_name, subfolder), exist_ok=True)
+        os.makedirs(os.path.join(output_dir, 'images', split_name), exist_ok=True)
+        os.makedirs(os.path.join(output_dir, 'labels', split_name), exist_ok=True)
 
-    print("Copying and converting training data...")
-    for item in tqdm(train_set, desc="Train set"):
-        img_dst = os.path.join(output_dir, "train", "images", os.path.basename(item["image"]))
-        shutil.copy2(item["image"], img_dst)
-        label_dst = os.path.join(output_dir, "train", "labels", os.path.splitext(os.path.basename(item["image"]))[0] + ".txt")
-        convert_xml_to_yolo(item["xml"], label_dst)
+        print(f"Copying and converting {split_name} data...")
+        with ThreadPoolExecutor(max_workers=os.cpu_count() or 4) as executor:
+            futures = []
+            for item in split_set:
+                futures.append(executor.submit(process_image_label, item, split_name, output_dir, class_to_idx, all_labels))
+            for _ in tqdm(as_completed(futures), total=len(futures), desc=f"{split_name.capitalize()} set"):
+                pass
 
-    print("Copying and converting validation data...")
-    for item in tqdm(val_set, desc="Validation set"):
-        img_dst = os.path.join(output_dir, "val", "images", os.path.basename(item["image"]))
-        shutil.copy2(item["image"], img_dst)
-        label_dst = os.path.join(output_dir, "val", "labels", os.path.splitext(os.path.basename(item["image"]))[0] + ".txt")
-        convert_xml_to_yolo(item["xml"], label_dst)
+    print("\nFinal YOLO class distribution (by bounding box count):")
+    class_inv = {v: k for k, v in class_to_idx.items()}
+    counts = Counter(all_labels)
+    for idx, count in sorted(counts.items()):
+        print(f"{class_inv[idx]} ({idx}): {count}")
 
 def main():
     original_dataset_root = r"D:\Seminar Research - Sem 6th\YOLO-Quick-Setup\21431547\RDD2022_released_through_CRDDC2022\RDD2022"
