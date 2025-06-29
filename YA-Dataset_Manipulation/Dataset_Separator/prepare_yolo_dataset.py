@@ -6,12 +6,11 @@ from collections import Counter
 from sklearn.model_selection import train_test_split
 from tqdm import tqdm
 
-# Define your class mapping here: classes to rename or None to remove
 CLASS_MAPPING = {
+    "Block crack": "D00",
     "D0w0": None,
-    "Block crack": "D40",
-    "Repair": "D40",
-    "D50": "D43"
+    "Repair": None,
+    "D50": None
 }
 
 def parse_xml_for_classes(xml_path, class_mapping=None):
@@ -23,7 +22,7 @@ def parse_xml_for_classes(xml_path, class_mapping=None):
         if class_mapping and cls_name in class_mapping:
             mapped = class_mapping[cls_name]
             if mapped is None:
-                continue  # skip removed classes
+                continue  # skip/remove
             else:
                 cls_name = mapped
         class_names.append(cls_name)
@@ -32,7 +31,6 @@ def parse_xml_for_classes(xml_path, class_mapping=None):
 def build_dataset_list(root_dir, class_mapping=None):
     dataset = []
     countries = [d for d in os.listdir(root_dir) if os.path.isdir(os.path.join(root_dir, d))]
-
     for country in countries:
         train_path = os.path.join(root_dir, country, country, "train")
         annotations_path = os.path.join(train_path, "annotations", "xmls")
@@ -44,7 +42,7 @@ def build_dataset_list(root_dir, class_mapping=None):
 
         xml_files = glob.glob(os.path.join(annotations_path, "*.xml"))
 
-        for xml_file in tqdm(xml_files, desc=f"Processing XMLs for {country}", leave=False):
+        for xml_file in tqdm(xml_files, desc=f"XMLs {country}", leave=False):
             filename_no_ext = os.path.splitext(os.path.basename(xml_file))[0]
             img_file = None
             for ext in ['.jpg', '.jpeg', '.png', '.bmp']:
@@ -57,15 +55,13 @@ def build_dataset_list(root_dir, class_mapping=None):
 
             classes = parse_xml_for_classes(xml_file, class_mapping)
             if len(classes) == 0:
-                continue  # Skip images that have no valid objects after mapping
+                continue  # No valid objects remain
 
             dataset.append({
                 "image": img_file,
                 "xml": xml_file,
                 "classes": classes,
-                "has_objects": len(classes) > 0
             })
-
     return dataset
 
 def check_stratification_possible(strat_keys):
@@ -82,10 +78,7 @@ def check_stratification_possible(strat_keys):
 def stratified_split_dataset(dataset, train_ratio=0.8, random_seed=42):
     strat_keys = []
     for item in dataset:
-        if not item["has_objects"]:
-            strat_keys.append("no_object")
-        else:
-            strat_keys.append(item["classes"][0])
+        strat_keys.append(item["classes"][0])  # stratify by first object
 
     if check_stratification_possible(strat_keys):
         train_set, val_set = train_test_split(
@@ -97,17 +90,21 @@ def stratified_split_dataset(dataset, train_ratio=0.8, random_seed=42):
             dataset, test_size=1-train_ratio, random_state=random_seed)
     return train_set, val_set
 
-def copy_and_convert_to_yolo(train_set, val_set, output_dir, class_mapping=None):
-    for split in ['train', 'val']:
-        os.makedirs(os.path.join(output_dir, split, "images"), exist_ok=True)
-        os.makedirs(os.path.join(output_dir, split, "labels"), exist_ok=True)
-
+def copy_and_convert_to_yolo(train_set, val_set, output_dir):
+    # Collect all unique classes for YOLO mapping
     all_classes = set()
     for item in train_set + val_set:
         all_classes.update(item["classes"])
     class_list = sorted(all_classes)
     class_to_idx = {cls: idx for idx, cls in enumerate(class_list)}
-    print(f"Detected classes and mapping: {class_to_idx}")
+    print(f"\nYOLO class mapping (save for .yaml):")
+    for i, cls in enumerate(class_list):
+        print(f"  {i}: {cls}")
+
+    # Write class list to file
+    with open(os.path.join(output_dir, "classes.txt"), "w") as f:
+        for cls in class_list:
+            f.write(f"{cls}\n")
 
     def convert_xml_to_yolo(xml_path, label_path):
         tree = ET.parse(xml_path)
@@ -119,8 +116,8 @@ def copy_and_convert_to_yolo(train_set, val_set, output_dir, class_mapping=None)
         yolo_lines = []
         for obj in root.findall('object'):
             cls_name = obj.find('name').text
-            if class_mapping and cls_name in class_mapping:
-                mapped = class_mapping[cls_name]
+            if cls_name in CLASS_MAPPING:
+                mapped = CLASS_MAPPING[cls_name]
                 if mapped is None:
                     continue
                 else:
@@ -143,6 +140,10 @@ def copy_and_convert_to_yolo(train_set, val_set, output_dir, class_mapping=None)
 
         with open(label_path, 'w') as f:
             f.write("\n".join(yolo_lines))
+
+    for split_name, split_set in zip(['train', 'val'], [train_set, val_set]):
+        for subfolder in ["images", "labels"]:
+            os.makedirs(os.path.join(output_dir, split_name, subfolder), exist_ok=True)
 
     print("Copying and converting training data...")
     for item in tqdm(train_set, desc="Train set"):
@@ -169,7 +170,7 @@ def main():
     train_set, val_set = stratified_split_dataset(dataset, train_ratio=0.8, random_seed=42)
     print(f"Train set size: {len(train_set)}, Val set size: {len(val_set)}")
 
-    copy_and_convert_to_yolo(train_set, val_set, output_path, class_mapping=CLASS_MAPPING)
+    copy_and_convert_to_yolo(train_set, val_set, output_path)
     print("Dataset preparation complete.")
 
 if __name__ == "__main__":
