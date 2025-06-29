@@ -938,24 +938,18 @@ class YOLOTrainer(QWidget):
                 os.environ.pop("PYTORCH_CUDA_ALLOC_CONF", None)
 
             # Step 9: Launch subprocess in new CMD window
-            cmd_str = f'"{sys.executable}" "{script}" --train "{cfg_path}"'
-            logging.info("Launching subprocess: %s", cmd_str)
+            cmd = (
+                f'start cmd.exe /k "\"{sys.executable}\" -u \"{script}\" --train \"{cfg_path}\" '
+                '& echo. & echo Training finished. Press Q to close. & choice /c Q /n"'
+            )
+
+            logging.info("Launching subprocess: %s", cmd)
             try:
-                logging.info("sys.executable = %s", sys.executable)
-                logging.info("script = %s", script)
-                if not os.path.exists(script):
-                    logging.error("Script does not exist at path: %s", script)
-                
                 p = subprocess.Popen(
-                    [
-                        sys.executable,
-                        "-u",
-                        script,
-                        "--train",
-                        cfg_path
-                    ],
+                    cmd,
                     creationflags=subprocess.CREATE_NEW_CONSOLE,
-                    env=env
+                    env=env,
+                    shell=True,
                 )
                 logging.info("Process started with PID %s", p.pid)
                 self.training_processes.append(p)

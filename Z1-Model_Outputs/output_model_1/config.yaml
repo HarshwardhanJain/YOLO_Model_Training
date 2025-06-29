@@ -1,12 +1,10 @@
 names:
 - D00
-- D01
 - D10
-- D11
 - D20
 - D40
 - D43
 - D44
-path: D:/Seminar Research - Sem 6th/YOLO/W-Smaller-Dataset
-train: D:/Seminar Research - Sem 6th/YOLO/W-Smaller-Dataset/images/train
-val: D:/Seminar Research - Sem 6th/YOLO/W-Smaller-Dataset/images/val
+path: D:/Seminar Research - Sem 6th/YOLO-Quick-Setup/New_Split_Augmented
+train: D:/Seminar Research - Sem 6th/YOLO-Quick-Setup/New_Split_Augmented/images/train
+val: D:/Seminar Research - Sem 6th/YOLO-Quick-Setup/New_Split_Augmented/images/val

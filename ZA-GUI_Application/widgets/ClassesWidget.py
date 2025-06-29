@@ -2,7 +2,7 @@
 
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QTableWidget, QTableWidgetItem,
-    QHeaderView, QAbstractItemView
+    QHeaderView, QAbstractItemView, QLineEdit
 )
 from PyQt6.QtCore import Qt
 
@@ -21,8 +21,9 @@ class ClassesWidget(QWidget):
         h.addWidget(self.add_btn)
         layout.addLayout(h)
 
-        self.table = QTableWidget(0, 5, self)
-        self.table.setHorizontalHeaderLabels(["Index", "Class Name", "Weight", "Oversample", "Delete"])
+        # 6 columns: Index, Class ID, Class Name, Weight, Oversample, Delete
+        self.table = QTableWidget(0, 6, self)
+        self.table.setHorizontalHeaderLabels(["Index", "Class ID", "Class Name", "Weight", "Oversample", "Delete"])
         self.table.verticalHeader().setVisible(False)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.DoubleClicked | QAbstractItemView.EditTrigger.SelectedClicked)
@@ -30,26 +31,35 @@ class ClassesWidget(QWidget):
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         layout.addWidget(self.table)
 
-    def add_class_row(self, name="", weight="1.0", oversample="1.0"):
+    def add_class_row(self, class_id="", name="", weight="1.0", oversample="1.0"):
         idx = self.table.rowCount()
         self.table.insertRow(idx)
 
+        # Index (read-only)
         idx_item = QTableWidgetItem(str(idx+1))
         idx_item.setFlags(idx_item.flags() ^ Qt.ItemFlag.ItemIsEditable)
         self.table.setItem(idx, 0, idx_item)
 
+        # Class ID (editable)
+        class_id_item = QTableWidgetItem(str(class_id if class_id != "" else idx))
+        self.table.setItem(idx, 1, class_id_item)
+
+        # Class Name (editable)
         name_item = QTableWidgetItem(name)
-        self.table.setItem(idx, 1, name_item)
+        self.table.setItem(idx, 2, name_item)
 
+        # Weight (editable, default 1.0)
         w_item = QTableWidgetItem(str(weight))
-        self.table.setItem(idx, 2, w_item)
+        self.table.setItem(idx, 3, w_item)
 
+        # Oversample (editable, default 1.0)
         o_item = QTableWidgetItem(str(oversample))
-        self.table.setItem(idx, 3, o_item)
+        self.table.setItem(idx, 4, o_item)
 
+        # Delete button
         del_btn = QPushButton("🗑️")
         del_btn.clicked.connect(lambda: self.remove_class_row(idx))
-        self.table.setCellWidget(idx, 4, del_btn)
+        self.table.setCellWidget(idx, 5, del_btn)
 
     def remove_class_row(self, row):
         self.table.removeRow(row)
@@ -62,16 +72,17 @@ class ClassesWidget(QWidget):
             self.table.setItem(i, 0, idx_item)
             del_btn = QPushButton("🗑️")
             del_btn.clicked.connect(lambda _, row=i: self.remove_class_row(row))
-            self.table.setCellWidget(i, 4, del_btn)
+            self.table.setCellWidget(i, 5, del_btn)
 
     def get_classes(self):
         out = []
         for i in range(self.table.rowCount()):
             out.append({
                 "index": i+1,
-                "name": self.table.item(i, 1).text(),
-                "weight": float(self.table.item(i, 2).text()),
-                "oversample": float(self.table.item(i, 3).text())
+                "id": int(self.table.item(i, 1).text()),      # <-- Class ID as integer
+                "name": self.table.item(i, 2).text(),
+                "weight": float(self.table.item(i, 3).text()),
+                "oversample": float(self.table.item(i, 4).text())
             })
         return out
 
@@ -82,6 +93,7 @@ class ClassesWidget(QWidget):
         self.clear()
         for entry in class_list:
             self.add_class_row(
+                entry.get("id", ""),                   # Now takes id (for loading saved classes)
                 entry.get("name", ""),
                 entry.get("weight", 1.0),
                 entry.get("oversample", 1.0),

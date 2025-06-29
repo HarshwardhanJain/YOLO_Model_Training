@@ -9,54 +9,48 @@
   "model_paths": [
     "D:/Seminar Research - Sem 6th/YOLO/yolo11n.pt"
   ],
-  "dataset_path": "D:/Seminar Research - Sem 6th/YOLO/W-Smaller-Dataset",
-  "train_path": "D:/Seminar Research - Sem 6th/YOLO/W-Smaller-Dataset/images/train",
-  "val_path": "D:/Seminar Research - Sem 6th/YOLO/W-Smaller-Dataset/images/val",
+  "dataset_path": "D:/Seminar Research - Sem 6th/YOLO-Quick-Setup/New_Split_Augmented",
+  "train_path": "D:/Seminar Research - Sem 6th/YOLO-Quick-Setup/New_Split_Augmented/images/train",
+  "val_path": "D:/Seminar Research - Sem 6th/YOLO-Quick-Setup/New_Split_Augmented/images/val",
   "classes": [
     {
       "index": 1,
+      "id": 0,
       "name": "D00",
       "weight": 1.0,
       "oversample": 1.0
     },
     {
       "index": 2,
-      "name": "D01",
-      "weight": 1.0,
-      "oversample": 1.0
-    },
-    {
-      "index": 3,
+      "id": 2,
       "name": "D10",
       "weight": 1.0,
       "oversample": 1.0
     },
     {
-      "index": 4,
-      "name": "D11",
-      "weight": 1.0,
-      "oversample": 1.0
-    },
-    {
-      "index": 5,
+      "index": 3,
+      "id": 4,
       "name": "D20",
       "weight": 1.0,
       "oversample": 1.0
     },
     {
-      "index": 6,
+      "index": 4,
+      "id": 5,
       "name": "D40",
       "weight": 1.0,
       "oversample": 1.0
     },
     {
-      "index": 7,
+      "index": 5,
+      "id": 6,
       "name": "D43",
       "weight": 1.0,
       "oversample": 1.0
     },
     {
-      "index": 8,
+      "index": 6,
+      "id": 7,
       "name": "D44",
       "weight": 1.0,
       "oversample": 1.0
