@@ -10,6 +10,7 @@ from pathlib import Path
 import yaml
 import traceback
 import torch
+from tqdm import tqdm
 
 class InMemoryDataset(Dataset):
     def __init__(self, yaml_path, split="train", class_info=None, augment=False, verbose=True):
@@ -51,7 +52,7 @@ class InMemoryDataset(Dataset):
             print(f"[INFO] Loading {split} set: {total} images...")
 
         start_time = time.time()
-        for idx, img_path in enumerate(image_files):
+        for img_path in tqdm(image_files, desc=f"{split.capitalize()} Loading", disable=not verbose):
             try:
                 img = Image.open(img_path).convert("RGB")
                 img_np = np.array(img)
@@ -73,19 +74,8 @@ class InMemoryDataset(Dataset):
 
             self.samples.append((img_np, labels))
 
-            # Real-time progress update
-            elapsed = time.time() - start_time
-            percent = 100.0 * (idx + 1) / total if total else 100.0
-            if verbose:
-                sys.stdout.write(
-                    f"\r[INFO] {split.capitalize()} Progress: {idx+1}/{total} ({percent:.1f}%) | Elapsed: {elapsed:.1f}s"
-                )
-                sys.stdout.flush()
         if verbose:
-            print()
             print(f"[INFO] {split.capitalize()} loading done. {total} samples loaded in {time.time()-start_time:.1f}s.")
-
-        if verbose:
             print(f"[INFO] {split.capitalize()} set: {len(self.samples)} samples in RAM.")
 
     def __len__(self):
