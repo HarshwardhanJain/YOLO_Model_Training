@@ -2,7 +2,7 @@
 
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QTableWidget, QTableWidgetItem,
-    QHeaderView, QAbstractItemView, QLineEdit
+    QHeaderView, QAbstractItemView
 )
 from PyQt6.QtCore import Qt
 
@@ -38,25 +38,30 @@ class ClassesWidget(QWidget):
         # Index (read-only)
         idx_item = QTableWidgetItem(str(idx+1))
         idx_item.setFlags(idx_item.flags() ^ Qt.ItemFlag.ItemIsEditable)
+        idx_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
         self.table.setItem(idx, 0, idx_item)
 
         # Class ID (editable)
         class_id_item = QTableWidgetItem(str(class_id if class_id != "" else idx))
+        class_id_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
         self.table.setItem(idx, 1, class_id_item)
 
         # Class Name (editable)
         name_item = QTableWidgetItem(name)
+        name_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
         self.table.setItem(idx, 2, name_item)
 
         # Weight (editable, default 1.0)
         w_item = QTableWidgetItem(str(weight))
+        w_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
         self.table.setItem(idx, 3, w_item)
 
         # Oversample (editable, default 1.0)
         o_item = QTableWidgetItem(str(oversample))
+        o_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
         self.table.setItem(idx, 4, o_item)
 
-        # Delete button
+        # Delete button (QPushButton is always centered in cell)
         del_btn = QPushButton("🗑️")
         del_btn.clicked.connect(lambda: self.remove_class_row(idx))
         self.table.setCellWidget(idx, 5, del_btn)
@@ -69,6 +74,7 @@ class ClassesWidget(QWidget):
         for i in range(self.table.rowCount()):
             idx_item = QTableWidgetItem(str(i+1))
             idx_item.setFlags(idx_item.flags() ^ Qt.ItemFlag.ItemIsEditable)
+            idx_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
             self.table.setItem(i, 0, idx_item)
             del_btn = QPushButton("🗑️")
             del_btn.clicked.connect(lambda _, row=i: self.remove_class_row(row))
@@ -79,7 +85,7 @@ class ClassesWidget(QWidget):
         for i in range(self.table.rowCount()):
             out.append({
                 "index": i+1,
-                "id": int(self.table.item(i, 1).text()),      # <-- Class ID as integer
+                "id": int(self.table.item(i, 1).text()),
                 "name": self.table.item(i, 2).text(),
                 "weight": float(self.table.item(i, 3).text()),
                 "oversample": float(self.table.item(i, 4).text())
@@ -93,7 +99,7 @@ class ClassesWidget(QWidget):
         self.clear()
         for entry in class_list:
             self.add_class_row(
-                entry.get("id", ""),                   # Now takes id (for loading saved classes)
+                entry.get("id", ""),
                 entry.get("name", ""),
                 entry.get("weight", 1.0),
                 entry.get("oversample", 1.0),

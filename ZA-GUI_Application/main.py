@@ -13,7 +13,7 @@ from datetime import datetime
 from PyQt6.QtWidgets import (
     QApplication, QWidget, QVBoxLayout, QLabel, QPushButton,
     QFileDialog, QSpinBox, QDoubleSpinBox, QComboBox, QLineEdit,
-    QStackedWidget, QHBoxLayout, QMessageBox, QCheckBox
+    QStackedWidget, QHBoxLayout, QMessageBox, QCheckBox, QFrame, QSizePolicy
 )
 from PyQt6.QtGui import QIcon, QCloseEvent
 from PyQt6.QtCore import Qt, QSettings
@@ -151,15 +151,19 @@ class YOLOTrainer(QWidget):
         self.pinmemory_checkbox.setDisabled(checked)
         self.persistent_checkbox.setDisabled(checked)
         self.prefetch_spinbox.setDisabled(checked)
-        self.cache_checkbox.setDisabled(checked)  # ← Add this line
+        self.cache_checkbox.setDisabled(checked)
 
+        # Grey out the label for prefetch as well
+        if hasattr(self, 'prefetch_label'):
+            self.prefetch_label.setEnabled(not checked)
+        
         msg = "Disabled because In-Memory Dataset is enabled (forces workers=0)"
         if checked:
             self.workers_input.setToolTip(msg)
             self.pinmemory_checkbox.setToolTip(msg)
             self.persistent_checkbox.setToolTip(msg)
             self.prefetch_spinbox.setToolTip(msg)
-            self.cache_checkbox.setToolTip(msg)  # ← Optional: Add tooltip
+            self.cache_checkbox.setToolTip(msg)
         else:
             self.workers_input.setToolTip("")
             self.pinmemory_checkbox.setToolTip("")
@@ -167,43 +171,72 @@ class YOLOTrainer(QWidget):
             self.prefetch_spinbox.setToolTip("")
             self.cache_checkbox.setToolTip("")
 
-        if hasattr(self, "inmemory_note_label"):
-            self.inmemory_note_label.setVisible(checked)
+        if hasattr(self, "inmemory_info_frame"):
+            self.inmemory_info_frame.setVisible(checked)
 
     def _init_page_zero(self):
         p = QWidget()
         l = QVBoxLayout()
+        l.setSpacing(6)  # Reduce general vertical spacing
+        l.setContentsMargins(12, 8, 12, 8)  # Tighter margins
 
-        l.addWidget(QLabel("Advanced Data Loading Options",
-                        alignment=Qt.AlignmentFlag.AlignCenter))
+        header = QLabel("Advanced Data Loading Options", alignment=Qt.AlignmentFlag.AlignCenter)
+        l.addWidget(header)
 
-        self.cache_checkbox = QCheckBox("Enable Dataset Cache")
-        l.addWidget(self.cache_checkbox)
-
-        self.pinmemory_checkbox = QCheckBox("Use Pin Memory")
-        l.addWidget(self.pinmemory_checkbox)
-
-        self.persistent_checkbox = QCheckBox("Persistent Workers")
-        l.addWidget(self.persistent_checkbox)
+        for cb in [
+            ("cache_checkbox", "Enable Dataset Cache"),
+            ("pinmemory_checkbox", "Use Pin Memory"),
+            ("persistent_checkbox", "Persistent Workers")
+        ]:
+            checkbox = QCheckBox(cb[1])
+            setattr(self, cb[0], checkbox)
+            l.addWidget(checkbox)
 
         pf_h = QHBoxLayout()
-        pf_h.addWidget(QLabel("Prefetch Factor:"))
+        self.prefetch_label = QLabel("Prefetch Factor:")
+        pf_h.addWidget(self.prefetch_label)
         self.prefetch_spinbox = QSpinBox()
         self.prefetch_spinbox.setRange(1, 10)
         self.prefetch_spinbox.setValue(2)
         pf_h.addWidget(self.prefetch_spinbox)
+        pf_h.setSpacing(4)
         l.addLayout(pf_h)
 
         self.inmemory_checkbox = QCheckBox("Use In‑Memory Dataset")
         self.inmemory_checkbox.toggled.connect(self._handle_inmemory_toggle)
         l.addWidget(self.inmemory_checkbox)
 
-        self.inmemory_note_label = QLabel("Disables worker-related options to prevent crashes.")
-        self.inmemory_note_label.setStyleSheet("color: gray; font-size: 10pt; font-style: italic;")
-        l.addWidget(self.inmemory_note_label)
+        # Info label with tight padding/margin
+        common_style = (
+            "color: gray; font-size: 9pt; font-style: italic;"
+            "margin-top:0px;margin-bottom:0px;margin-left:0px;margin-right:0px;"
+            "padding-top:2px;padding-bottom:2px;padding-left:8px;padding-right:8px;"
+        )
+        self.inmemory_combined_label = QLabel(
+            "Disables worker-related options to prevent crashes.<br>"
+            "<span style='color:#888;'>Note: Ultralytics YOLO will still load images from disk.</span><br>"
+            "<b>'In-Memory Dataset'</b> only sets workers=0 to avoid crashes.<br>"
+            "<span style='color:#c77d00;'>Full in-memory loading is available with custom training scripts.</span>"
+        )
+        self.inmemory_combined_label.setStyleSheet(common_style)
+        self.inmemory_combined_label.setWordWrap(True)
+        self.inmemory_combined_label.setTextFormat(Qt.TextFormat.RichText)
+
+        self.inmemory_info_frame = QFrame()
+        info_layout = QVBoxLayout()
+        info_layout.setContentsMargins(0, 0, 0, 0)
+        info_layout.setSpacing(0)
+        info_layout.addWidget(self.inmemory_combined_label)
+        self.inmemory_info_frame.setLayout(info_layout)
+        self.inmemory_info_frame.setVisible(self.inmemory_checkbox.isChecked())
+        self.inmemory_info_frame.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+        l.addWidget(self.inmemory_info_frame)
+
+        # Add a little extra spacing before the next checkbox
+        l.addSpacing(2)
 
         self.augment_checkbox = QCheckBox("Enable Light Augmentation (RAM Only)")
-        self.augment_checkbox.setChecked(False)  # Default OFF
+        self.augment_checkbox.setChecked(False)
         l.addWidget(self.augment_checkbox)
 
         nav = QHBoxLayout()
@@ -287,6 +320,7 @@ class YOLOTrainer(QWidget):
         self.lrf_input = self.create_doublespinbox("Final LR Factor:", 0.0, 1.0, 0.01, l)
         self.momentum_input = self.create_doublespinbox("Momentum:", 0.0, 1.0, 0.937, l)
         self.weight_decay_input = self.create_doublespinbox("Weight Decay:", 0.0, 1.0, 0.0005, l)
+        self.patience_input = self.create_spinbox("Patience (epochs, F1):", 1, 100, 5, l)  # default 5
         nav = QHBoxLayout()
         b = QPushButton("Prev"); b.clicked.connect(lambda: self.go_to_page(1)); nav.addWidget(b)
         nav.addStretch()
@@ -407,6 +441,7 @@ class YOLOTrainer(QWidget):
             "lrf": self.lrf_input,
             "momentum": self.momentum_input,
             "weight_decay": self.weight_decay_input,
+            "patience": self.patience_input,
             "warmup_epochs": self.warmup_epochs_input,
             "warmup_momentum": self.warmup_momentum_input,
             "warmup_bias_lr": self.warmup_bias_lr_input,
@@ -558,6 +593,7 @@ class YOLOTrainer(QWidget):
             "lrf": self.lrf_input.value(),
             "momentum": self.momentum_input.value(),
             "weight_decay": self.weight_decay_input.value(),
+            "patience": self.patience_input.value(),
             "warmup_epochs": self.warmup_epochs_input.value(),
             "warmup_momentum": self.warmup_momentum_input.value(),
             "warmup_bias_lr": self.warmup_bias_lr_input.value(),
@@ -640,6 +676,7 @@ class YOLOTrainer(QWidget):
             self.lrf_input.setValue(s.get("lrf", 0.01))
             self.momentum_input.setValue(s.get("momentum", 0.937))
             self.weight_decay_input.setValue(s.get("weight_decay", 0.0005))
+            self.patience_input.setValue(s.get("patience", 5))
 
             self.warmup_epochs_input.setValue(s.get("warmup_epochs", 3.0))
             self.warmup_momentum_input.setValue(s.get("warmup_momentum", 0.8))
@@ -912,16 +949,6 @@ class YOLOTrainer(QWidget):
                 cfg["persistent_workers"] = False
                 cfg["prefetch_factor"] = 2
 
-                # Optionally show info popup once per training
-                if not hasattr(self, "_inmemory_warned") or not self._inmemory_warned:
-                    QMessageBox.information(
-                        self,
-                        "Info: Ultralytics Limitation",
-                        "Ultralytics YOLO's official training API will still load images from disk. "
-                        "The 'In-Memory Dataset' option only sets workers=0 to avoid crashes. "
-                        "Full in-memory loading is only used with custom training scripts."
-                    )
-                    self._inmemory_warned = True
             cfg_path = os.path.join(out_dir, "train_config.json")
             with open(cfg_path, "w") as f:
                 json.dump(cfg, f, indent=2)

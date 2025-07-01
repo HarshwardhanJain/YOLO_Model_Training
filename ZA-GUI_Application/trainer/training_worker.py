@@ -124,6 +124,9 @@ def training_worker():
         }
         yolo_params["device"] = device_str
 
+        if "patience" in config:
+            yolo_params["patience"] = config["patience"]
+
         logging.debug("YOLO training parameters: %s", yolo_params)
         logging.debug("Dataloader parameters: %s", dataloader_args)
 

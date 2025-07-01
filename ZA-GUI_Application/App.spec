@@ -5,26 +5,35 @@ import sys; sys.setrecursionlimit(5000)
 from PyInstaller.utils.hooks import (
     collect_submodules, collect_all, copy_metadata, collect_dynamic_libs
 )
-import glob
 import os
 
 # === App Folder ===
-import os
 app_base = os.path.abspath(os.getcwd())
 
-# === All source folders to include ===
-datas = []
-binaries = []
+# === Only include the files explicitly listed ===
+datas = [
+    # Main GUI application and resources
+    (os.path.join(app_base, 'ZA-GUI_Application', 'main.py'),      'ZA-GUI_Application'),
+    (os.path.join(app_base, 'ZA-GUI_Application', '__init__.py'),  'ZA-GUI_Application'),
+    (os.path.join(app_base, 'ZA-GUI_Application', 'icon.ico'),     'ZA-GUI_Application'),
 
-# Add all .py files in source subfolders as data
-for subdir in ['datasets', 'trainer', 'utils', 'widgets']:
-    src_dir = os.path.join(app_base, subdir)
-    if os.path.isdir(src_dir):
-        datas += [(os.path.join(src_dir, f), os.path.join(subdir)) 
-                  for f in os.listdir(src_dir) if f.endswith('.py')]
+    # Datasets
+    (os.path.join(app_base, 'ZA-GUI_Application', 'datasets', 'in_memory_dataset.py'), 'ZA-GUI_Application/datasets'),
+    (os.path.join(app_base, 'ZA-GUI_Application', 'datasets', '__init__.py'),          'ZA-GUI_Application/datasets'),
 
-# Include static files
-datas += [('icon.ico', '.')]
+    # Trainer
+    (os.path.join(app_base, 'ZA-GUI_Application', 'trainer', 'training_worker.py'),    'ZA-GUI_Application/trainer'),
+    (os.path.join(app_base, 'ZA-GUI_Application', 'trainer', '__init__.py'),           'ZA-GUI_Application/trainer'),
+
+    # Utils
+    (os.path.join(app_base, 'ZA-GUI_Application', 'utils', 'logging_utils.py'),        'ZA-GUI_Application/utils'),
+    (os.path.join(app_base, 'ZA-GUI_Application', 'utils', 'process_utils.py'),        'ZA-GUI_Application/utils'),
+    (os.path.join(app_base, 'ZA-GUI_Application', 'utils', '__init__.py'),             'ZA-GUI_Application/utils'),
+
+    # Widgets
+    (os.path.join(app_base, 'ZA-GUI_Application', 'widgets', 'ClassesWidget.py'),      'ZA-GUI_Application/widgets'),
+    (os.path.join(app_base, 'ZA-GUI_Application', 'widgets', '__init__.py'),           'ZA-GUI_Application/widgets'),
+]
 
 # === Hidden imports and metadata ===
 hiddenimports = [
@@ -34,6 +43,7 @@ hiddenimports = [
 ]
 
 # Metadata dependencies
+binaries = []
 binaries += collect_dynamic_libs('torch')
 datas += copy_metadata('torch')
 datas += copy_metadata('ultralytics')
@@ -61,7 +71,7 @@ hiddenimports += tmp_ret[2]
 
 # === Analysis ===
 a = Analysis(
-    ['main.py'],
+    [os.path.join('ZA-GUI_Application', 'main.py')],
     pathex=[app_base],
     binaries=binaries,
     datas=datas,
@@ -96,5 +106,5 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    icon='icon.ico',
+    icon=os.path.join(app_base, 'ZA-GUI_Application', 'icon.ico'),
 )

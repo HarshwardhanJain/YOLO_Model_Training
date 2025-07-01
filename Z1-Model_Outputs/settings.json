@@ -66,6 +66,7 @@
   "lrf": 0.01,
   "momentum": 0.937,
   "weight_decay": 0.0005,
+  "patience": 5,
   "warmup_epochs": 3.0,
   "warmup_momentum": 0.8,
   "warmup_bias_lr": 0.1,

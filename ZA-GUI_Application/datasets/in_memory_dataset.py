@@ -1,7 +1,6 @@
 # in_memory_dataset.py
 
 import random
-import sys
 import time
 import numpy as np
 from PIL import Image, ImageEnhance

@@ -66,6 +66,7 @@
   "lrf": 0.01,
   "momentum": 0.937,
   "weight_decay": 0.0005,
+  "patience": 5,
   "warmup_epochs": 3.0,
   "warmup_momentum": 0.8,
   "warmup_bias_lr": 0.1,
@@ -119,8 +120,8 @@
   "last_model_type_index": 0,
   "model_path": "D:/Seminar Research - Sem 6th/YOLO/yolo11n.pt",
   "yaml_path": "D:/Seminar Research - Sem 6th/YOLO/Z1-Model_Outputs\\output_model_1\\config.yaml",
-  "run_id": "20250630_003457_431772_yolo11n",
-  "log_path": "D:/Seminar Research - Sem 6th/YOLO/Z1-Model_Outputs\\output_model_1\\logs\\train_yolo11n_11.log",
+  "run_id": "20250630_011157_694354_yolo11n",
+  "log_path": "D:/Seminar Research - Sem 6th/YOLO/Z1-Model_Outputs\\output_model_1\\logs\\train_yolo11n_12.log",
   "crash_log_path": "D:/Seminar Research - Sem 6th/YOLO/Z1-Model_Outputs\\output_model_1\\logs\\crash.log",
   "model_name": "yolo11n"
 }
