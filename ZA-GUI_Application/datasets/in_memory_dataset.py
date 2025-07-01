@@ -1,3 +1,5 @@
+# datasets/in_memory_dataset.py
+
 import os
 import random
 import time
@@ -10,6 +12,7 @@ import traceback
 import torch
 from tqdm import tqdm
 from concurrent.futures import ThreadPoolExecutor, as_completed
+import psutil
 
 class InMemoryDataset(Dataset):
     def __init__(self, yaml_path, split="train", class_info=None, augment=False, verbose=True):
@@ -73,6 +76,13 @@ class InMemoryDataset(Dataset):
         if verbose:
             print(f"[INFO] {split.capitalize()} loading done. {len(self.samples)} samples loaded in {time.time()-start_time:.1f}s.")
             print(f"[INFO] {split.capitalize()} set: {len(self.samples)} samples in RAM.")
+            try:
+                mem = psutil.virtual_memory()
+                used_gb = mem.used / (1024**3)
+                avail_gb = mem.available / (1024**3)
+                print(f"[INFO] RAM used: {used_gb:.2f} GB, Available: {avail_gb:.2f} GB")
+            except ImportError:
+                print("[INFO] psutil not installed: RAM usage not available.")
 
     def __len__(self):
         return len(self.samples)

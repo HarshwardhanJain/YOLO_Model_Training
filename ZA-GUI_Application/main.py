@@ -21,6 +21,7 @@ from PyQt6.QtCore import Qt, QSettings
 from widgets.ClassesWidget import ClassesWidget
 from utils.process_utils import kill_process_tree, resource_path, safe_slot
 from trainer.training_worker import training_worker
+import shutil
 
 os.environ["YOLO_IGNORE_PERSISTENT_CACHE_ERRORS"] = "1"
 
@@ -78,6 +79,8 @@ class YOLOTrainer(QWidget):
         self._load_settings()
 
         self._setup_logging()
+
+        self.clean_cache()  # Auto clean all caches on startup
 
         self.stack.setCurrentIndex(1)
 
@@ -411,6 +414,10 @@ class YOLOTrainer(QWidget):
         bnext = QPushButton("Next")
         bnext.clicked.connect(lambda: self.go_to_page(0))  # Go to Page 0
         nav.addWidget(bnext)
+
+        b_clean = QPushButton("Clean All Cache")
+        b_clean.clicked.connect(self._log_action(self.clean_cache, "Clean All Cache"))
+        l.addWidget(b_clean)
 
         l.addLayout(nav)
 
@@ -793,6 +800,14 @@ class YOLOTrainer(QWidget):
         import time
         import random
 
+        reply = QMessageBox.question(
+            self, "Auto Cache Clean",
+            "Do you want to clean all cache folders before training?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+        )
+        if reply == QMessageBox.StandardButton.Yes:
+            self.clean_cache()
+
         # Step 1: Validate required inputs
         missing = []
         for attr, name in [
@@ -930,6 +945,12 @@ class YOLOTrainer(QWidget):
                 names[cls["id"]] = cls["name"]
 
             yaml_path = os.path.join(out_dir, "config.yaml")
+            class_entries = self.classes_widget.get_classes()
+            max_id = max(cls["id"] for cls in class_entries)
+            names = ["placeholder"] * (max_id + 1)
+            for cls in class_entries:
+                names[cls["id"]] = cls["name"]
+
             with open(yaml_path, "w") as f:
                 yaml.safe_dump({
                     "path": self.dataset_path,
@@ -995,6 +1016,30 @@ class YOLOTrainer(QWidget):
             time.sleep(random.uniform(0.8, 1.5))  # Stagger process launch
 
         logging.info("All training jobs launched.")
+
+    def clean_cache(self):
+        cache_dirs = []
+        # Clean cache in all output_model directories
+        if self.output_dir and os.path.isdir(self.output_dir):
+            for d in os.listdir(self.output_dir):
+                d_path = os.path.join(self.output_dir, d)
+                cache_path = os.path.join(d_path, "cache")
+                if os.path.isdir(cache_path):
+                    cache_dirs.append(cache_path)
+        # Clean global cache too, if any
+        global_cache = os.path.join(os.path.expanduser("~"), ".cache", "ultralytics")
+        if os.path.isdir(global_cache):
+            cache_dirs.append(global_cache)
+
+        cleaned = 0
+        for c in cache_dirs:
+            try:
+                shutil.rmtree(c)
+                logging.info(f"Deleted cache: {c}")
+                cleaned += 1
+            except Exception as e:
+                logging.warning(f"Could not delete cache {c}: {e}")
+        QMessageBox.information(self, "Cache Cleaner", f"Deleted {cleaned} cache folders.")
 
 if __name__ == "__main__":
     from multiprocessing import freeze_support

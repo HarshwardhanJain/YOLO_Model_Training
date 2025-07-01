@@ -30,6 +30,38 @@ class ClassesWidget(QWidget):
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         layout.addWidget(self.table)
+    
+    def validate_rows(self):
+        seen_ids = set()
+        for i in range(self.table.rowCount()):
+            id_item = self.table.item(i, 1)
+            name_item = self.table.item(i, 2)
+            is_valid = True
+
+            # Check if ID is valid integer and unique
+            try:
+                id_val = int(id_item.text())
+                if id_val in seen_ids:
+                    is_valid = False
+                seen_ids.add(id_val)
+                id_item.setBackground(Qt.GlobalColor.white)
+            except Exception:
+                is_valid = False
+                id_item.setBackground(Qt.GlobalColor.red)
+
+            # Empty name
+            if not name_item.text().strip():
+                is_valid = False
+                name_item.setBackground(Qt.GlobalColor.red)
+            else:
+                name_item.setBackground(Qt.GlobalColor.white)
+            
+            # Highlight whole row if invalid
+            color = Qt.GlobalColor.white if is_valid else Qt.GlobalColor.red
+            for col in range(self.table.columnCount()):
+                item = self.table.item(i, col)
+                if item:
+                    item.setBackground(color)
 
     def add_class_row(self, class_id="", name="", weight="1.0", oversample="1.0"):
         idx = self.table.rowCount()
@@ -66,9 +98,13 @@ class ClassesWidget(QWidget):
         del_btn.clicked.connect(lambda: self.remove_class_row(idx))
         self.table.setCellWidget(idx, 5, del_btn)
 
+        self.validate_rows()
+
     def remove_class_row(self, row):
         self.table.removeRow(row)
         self.update_indexes()
+
+        self.validate_rows()
 
     def update_indexes(self):
         for i in range(self.table.rowCount()):
@@ -104,3 +140,5 @@ class ClassesWidget(QWidget):
                 entry.get("weight", 1.0),
                 entry.get("oversample", 1.0),
             )
+        
+        self.validate_rows()

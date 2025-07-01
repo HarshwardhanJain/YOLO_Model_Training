@@ -135,16 +135,16 @@ def training_worker():
             if config.get("in_memory", False):
                 logging.info("Using in-memory dataset for training.")
                 dataloader_args["num_workers"] = 0
-                logging.info("Forcing num_workers = 0 for InMemoryDataset")
-
                 from datasets.in_memory_dataset import InMemoryDataset
                 dataset = InMemoryDataset(config["yaml_path"], class_info=config.get("classes", []), augment=config.get("augment", False))
                 loader = DataLoader(
                     dataset,
                     **dataloader_args
                 )
-
+                logging.info("Loaded in-memory dataset with %d samples.", len(dataset.samples))
+                logging.info("Starting training with in-memory dataset...")
                 model.train(
+                    train_loader=loader,
                     data=config["yaml_path"],
                     project=project,
                     exist_ok=True,
@@ -153,16 +153,14 @@ def training_worker():
                     **{k: v for k, v in yolo_params.items() if k != "name"}
                 )
             else:
-                logging.info("Using on-disk dataloader (from yaml).")
-
-            model.train(
-                data=config["yaml_path"],
-                project=project,
-                exist_ok=True,
-                optimizer="sgd",
-                **{k: v for k, v in yolo_params.items() if k != "name"},
-                name=name
-            )
+                model.train(
+                    data=config["yaml_path"],
+                    project=project,
+                    exist_ok=True,
+                    optimizer="sgd",
+                    **{k: v for k, v in yolo_params.items() if k != "name"},
+                    name=name
+                )
 
         except Exception:
             logging.error("Training failed:\n%s", traceback.format_exc())
