@@ -4,8 +4,10 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from tqdm import tqdm
 
 # ==== CONFIG SECTION ====
-PARENT_LABEL_PATH = r"D:\Seminar Research - Sem 6th\YOLO-Quick-Setup\New_Split_Augmented\labels"
-BACKUP_FOLDER_PATH = r"D:\Seminar Research - Sem 6th\YOLO-Quick-Setup\backup_2024_07_01"
+# PARENT_LABEL_PATH = r"D:\Seminar Research - Sem 6th\YOLO-Quick-Setup\New_Split_Augmented\labels"
+PARENT_LABEL_PATH = r"E:\YOLO-Quick-Setup\New-April-21-25-Installer\New_Split_Augmented\New_Split_Augmented\labels"
+# BACKUP_FOLDER_PATH = r"D:\Seminar Research - Sem 6th\YOLO-Quick-Setup\backup_2024_07_01"
+BACKUP_FOLDER_PATH = r"E:\YOLO-Quick-Setup\New-April-21-25-Installer\backup_2024_07_01"
 DEFAULT_CLASS_MAP = {1: 0, 3: 2}
 THREADS = 8
 SPLITS = ["train", "val"]
