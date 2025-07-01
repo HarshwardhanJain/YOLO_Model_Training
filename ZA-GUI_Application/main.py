@@ -922,13 +922,21 @@ class YOLOTrainer(QWidget):
             run_id = datetime.now().strftime("%Y%m%d_%H%M%S_%f") + f"_{model_name}"
             log_path = self.get_unique_log_path(logs_dir, base_name=f"train_{model_name}", extension=".log")
 
+            # Get padded names list with placeholder for missing class IDs
+            class_entries = self.classes_widget.get_classes()
+            max_id = max(cls["id"] for cls in class_entries)
+            names = ["placeholder"] * (max_id + 1)
+            for cls in class_entries:
+                names[cls["id"]] = cls["name"]
+
             yaml_path = os.path.join(out_dir, "config.yaml")
             with open(yaml_path, "w") as f:
                 yaml.safe_dump({
                     "path": self.dataset_path,
                     "train": self.train_path,
                     "val": self.val_path,
-                    "names": [c["name"] for c in self.classes_widget.get_classes()]
+                    "names": names,
+                    "nc": len(names)
                 }, f)
 
             cfg = base_settings.copy()

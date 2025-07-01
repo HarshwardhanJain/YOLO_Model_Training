@@ -1,5 +1,4 @@
-# in_memory_dataset.py
-
+import os
 import random
 import time
 import numpy as np
@@ -10,17 +9,10 @@ import yaml
 import traceback
 import torch
 from tqdm import tqdm
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 class InMemoryDataset(Dataset):
     def __init__(self, yaml_path, split="train", class_info=None, augment=False, verbose=True):
-        """
-        Args:
-            yaml_path: Path to YOLO data yaml
-            split: 'train' or 'val'
-            class_info: Optional list of class dicts
-            augment: Enable light augmentations
-            verbose: Print progress to stdout
-        """
         self.augment = augment
         self.samples = []
         self.class_info = class_info or []
@@ -46,20 +38,16 @@ class InMemoryDataset(Dataset):
         supported_formats = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
         image_files = [img for img in img_dir.glob("*.*") if img.suffix.lower() in supported_formats]
         total = len(image_files)
-
         if verbose:
             print(f"[INFO] Loading {split} set: {total} images...")
 
-        start_time = time.time()
-        for img_path in tqdm(image_files, desc=f"{split.capitalize()} Loading", disable=not verbose):
+        def load_one(img_path):
             try:
                 img = Image.open(img_path).convert("RGB")
                 img_np = np.array(img)
             except Exception as e:
                 print(f"\n[ERROR] Failed to load image {img_path}: {e}")
-                traceback.print_exc()
-                continue
-
+                return None
             label_path = label_dir / (img_path.stem + ".txt")
             labels = []
             if label_path.exists():
@@ -69,12 +57,21 @@ class InMemoryDataset(Dataset):
                             labels.append([float(x) for x in line.strip().split()])
                 except Exception as e:
                     print(f"\n[ERROR] Failed to load label {label_path}: {e}")
-                    traceback.print_exc()
+            return (img_np, labels)
 
-            self.samples.append((img_np, labels))
+        start_time = time.time()
+        max_workers = min(32, os.cpu_count() or 4)
+
+        with ThreadPoolExecutor(max_workers=max_workers) as executor:
+            # Submit all jobs first
+            futures = [executor.submit(load_one, img_path) for img_path in image_files]
+            for future in tqdm(as_completed(futures), total=total, desc=f"{split.capitalize()} Loading", disable=not verbose):
+                result = future.result()
+                if result is not None:
+                    self.samples.append(result)
 
         if verbose:
-            print(f"[INFO] {split.capitalize()} loading done. {total} samples loaded in {time.time()-start_time:.1f}s.")
+            print(f"[INFO] {split.capitalize()} loading done. {len(self.samples)} samples loaded in {time.time()-start_time:.1f}s.")
             print(f"[INFO] {split.capitalize()} set: {len(self.samples)} samples in RAM.")
 
     def __len__(self):

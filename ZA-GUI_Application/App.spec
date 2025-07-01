@@ -1,4 +1,5 @@
-import sys; sys.setrecursionlimit(5000)
+import sys
+sys.setrecursionlimit(5000)
 
 # -*- mode: python ; coding: utf-8 -*-
 
@@ -8,11 +9,11 @@ from PyInstaller.utils.hooks import (
 import os
 
 # === App Folder ===
+# Always use the directory where this spec file is located as base
 app_base = os.path.abspath(os.getcwd())
 
 # === Only include the files explicitly listed ===
 datas = [
-    # Main GUI application and resources
     (os.path.join(app_base, 'ZA-GUI_Application', 'main.py'),      'ZA-GUI_Application'),
     (os.path.join(app_base, 'ZA-GUI_Application', '__init__.py'),  'ZA-GUI_Application'),
     (os.path.join(app_base, 'ZA-GUI_Application', 'icon.ico'),     'ZA-GUI_Application'),
@@ -37,7 +38,7 @@ datas = [
 
 # === Hidden imports and metadata ===
 hiddenimports = [
-    'jaraco.text', 'jaraco.functools', 'ultralytics', 
+    'jaraco.text', 'jaraco.functools', 'ultralytics',
     'torch._C', 'multiprocessing.spawn', 'PyQt6.sip', 'appdirs',
     'psutil'
 ]
@@ -71,8 +72,8 @@ hiddenimports += tmp_ret[2]
 
 # === Analysis ===
 a = Analysis(
-    [os.path.join('ZA-GUI_Application', 'main.py')],
-    pathex=[app_base],
+    [os.path.join(app_base, 'ZA-GUI_Application', 'main.py')],
+    pathex=[os.path.join(app_base, 'ZA-GUI_Application')],
     binaries=binaries,
     datas=datas,
     hiddenimports=hiddenimports,
@@ -86,7 +87,6 @@ a = Analysis(
 
 pyz = PYZ(a.pure)
 
-# === Executable with icon ===
 exe = EXE(
     pyz,
     a.scripts,
