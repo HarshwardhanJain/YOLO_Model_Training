@@ -1,5 +1,43 @@
 # trainer/training_worker.py
 
+def inmemory_training_worker(config_path):
+    import os, sys, json, logging, torch
+    from ultralytics import YOLO
+    from datasets.in_memory_dataset import InMemoryDataset
+    from torch.utils.data import DataLoader
+
+    # Setup logging, device, etc. (reuse your code as needed)
+    with open(config_path, "r") as f:
+        config = json.load(f)
+    yaml_path = config["yaml_path"]
+
+    device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
+    model = YOLO(config["model_path"])
+    model.to(device)
+
+    # Load both train and val sets fully into RAM
+    train_dataset = InMemoryDataset(yaml_path, split="train", augment=True, verbose=True)
+    val_dataset = InMemoryDataset(yaml_path, split="val", augment=False, verbose=True)
+    train_loader = DataLoader(train_dataset, batch_size=config["batch"], shuffle=True, num_workers=0)
+    val_loader = DataLoader(val_dataset, batch_size=config["batch"], shuffle=False, num_workers=0)
+
+    optimizer = torch.optim.SGD(model.parameters(), lr=config["lr0"], momentum=config["momentum"])
+
+    for epoch in range(config["epochs"]):
+        model.train()
+        for imgs, labels in train_loader:
+            imgs = imgs.to(device)
+            labels = labels.to(device)
+            results = model(imgs)
+            loss = results["loss"] if isinstance(results, dict) else results[0]
+            optimizer.zero_grad()
+            loss.backward()
+            optimizer.step()
+        # Optionally validate here
+        print(f"Epoch {epoch+1}/{config['epochs']} complete.")
+
+    print("In-memory training complete.")
+
 def training_worker():
     print("[!] training_worker() started", flush=True)
     try:
@@ -13,7 +51,6 @@ def training_worker():
         try:
             if "--train" not in sys.argv:
                 raise RuntimeError("Missing '--train' argument! Usage: main.exe --train CONFIG_PATH.json")
-
             config_index = sys.argv.index("--train") + 1
             config_path = sys.argv[config_index]
 
@@ -130,38 +167,26 @@ def training_worker():
         logging.debug("YOLO training parameters: %s", yolo_params)
         logging.debug("Dataloader parameters: %s", dataloader_args)
 
+        import os
+        print("==> YAML path from config:", config["yaml_path"])
+        print("==> Absolute path:", os.path.abspath(config["yaml_path"]))
+        print("==> Exists?", os.path.isfile(config["yaml_path"]))
+        with open(config["yaml_path"], "r") as f:
+            print("==> YAML file content:")
+            print(f.read())
+
         # Step 7: Training
         try:
-            if config.get("in_memory", False):
-                logging.info("Using in-memory dataset for training.")
-                dataloader_args["num_workers"] = 0
-                from datasets.in_memory_dataset import InMemoryDataset
-                dataset = InMemoryDataset(config["yaml_path"], class_info=config.get("classes", []), augment=config.get("augment", False))
-                loader = DataLoader(
-                    dataset,
-                    **dataloader_args
-                )
-                logging.info("Loaded in-memory dataset with %d samples.", len(dataset.samples))
-                logging.info("Starting training with in-memory dataset...")
-                model.train(
-                    train_loader=loader,
-                    data=config["yaml_path"],
-                    project=project,
-                    exist_ok=True,
-                    optimizer="sgd",
-                    name=name,
-                    **{k: v for k, v in yolo_params.items() if k != "name"}
-                )
-            else:
-                model.train(
-                    data=config["yaml_path"],
-                    project=project,
-                    exist_ok=True,
-                    optimizer="sgd",
-                    **{k: v for k, v in yolo_params.items() if k != "name"},
-                    name=name
-                )
-
+            print(f"[DEBUG] model.train() will use data file: {config['yaml_path']}")
+            print(f"[DEBUG] File exists? {os.path.isfile(config['yaml_path'])}")
+            model.train(
+                data=os.path.abspath(config["yaml_path"]),
+                project=project,
+                exist_ok=True,
+                optimizer="sgd",
+                name=name,
+                **{k: v for k, v in yolo_params.items() if k != "name"}
+            )
         except Exception:
             logging.error("Training failed:\n%s", traceback.format_exc())
             sys.exit(1)
@@ -193,3 +218,17 @@ def training_worker():
             f.write(traceback.format_exc())
         input("Press Enter to exit...")
         sys.exit(1)
+
+if __name__ == "__main__":
+    import sys, json, os
+
+    if "--train" in sys.argv:
+        config_index = sys.argv.index("--train") + 1
+        config_path = sys.argv[config_index]
+        with open(config_path, "r") as f:
+            config = json.load(f)
+        # Call the right function
+        if config.get("in_memory", False):
+            inmemory_training_worker(config_path)
+        else:
+            training_worker()

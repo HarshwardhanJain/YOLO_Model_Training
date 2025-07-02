@@ -798,14 +798,6 @@ class YOLOTrainer(QWidget):
         import time
         import random
 
-        reply = QMessageBox.question(
-            self, "Auto Cache Clean",
-            "Do you want to clean all cache folders before training?",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
-        )
-        if reply == QMessageBox.StandardButton.Yes:
-            self.clean_cache()
-
         # Step 1: Validate required inputs
         missing = []
         for attr, name in [
@@ -1053,7 +1045,17 @@ if __name__ == "__main__":
         f.write(f"Arguments: {sys.argv}\n")
 
     if "--train" in sys.argv:
-        training_worker()
+        import json
+        from trainer.training_worker import training_worker, inmemory_training_worker
+
+        config_index = sys.argv.index("--train") + 1
+        config_path = sys.argv[config_index]
+        with open(config_path, "r") as f:
+            config = json.load(f)
+        if config.get("in_memory", False):
+            inmemory_training_worker(config_path)
+        else:
+            training_worker()
     else:
         import ctypes
         if sys.platform.startswith("win"):

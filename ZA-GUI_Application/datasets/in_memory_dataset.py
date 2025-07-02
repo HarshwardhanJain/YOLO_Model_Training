@@ -11,7 +11,6 @@ import yaml
 import traceback
 import torch
 from tqdm import tqdm
-from concurrent.futures import ThreadPoolExecutor, as_completed
 import psutil
 
 class InMemoryDataset(Dataset):
@@ -63,15 +62,10 @@ class InMemoryDataset(Dataset):
             return (img_np, labels)
 
         start_time = time.time()
-        max_workers = min(32, os.cpu_count() or 4)
-
-        with ThreadPoolExecutor(max_workers=max_workers) as executor:
-            # Submit all jobs first
-            futures = [executor.submit(load_one, img_path) for img_path in image_files]
-            for future in tqdm(as_completed(futures), total=total, desc=f"{split.capitalize()} Loading", disable=not verbose):
-                result = future.result()
-                if result is not None:
-                    self.samples.append(result)
+        for img_path in tqdm(image_files, total=total, desc=f"{split.capitalize()} Loading", disable=not verbose):
+            result = load_one(img_path)
+            if result is not None:
+                self.samples.append(result)
 
         if verbose:
             print(f"[INFO] {split.capitalize()} loading done. {len(self.samples)} samples loaded in {time.time()-start_time:.1f}s.")
