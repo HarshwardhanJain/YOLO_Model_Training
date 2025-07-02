@@ -80,8 +80,6 @@ class YOLOTrainer(QWidget):
 
         self._setup_logging()
 
-        self.clean_cache()  # Auto clean all caches on startup
-
         self.stack.setCurrentIndex(1)
 
     def _setup_logging(self):

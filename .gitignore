@@ -34,3 +34,5 @@ venv/
 
 logs/
 *.log
+
+Z1-Model_Outputs/
