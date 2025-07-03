@@ -30,9 +30,6 @@ class ClassesWidget(QWidget):
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         layout.addWidget(self.table)
-    
-    def validate_rows(self):
-        pass
 
     def add_class_row(self, class_id="", name="", weight="1.0", oversample="1.0"):
         idx = self.table.rowCount()
@@ -64,18 +61,14 @@ class ClassesWidget(QWidget):
         o_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
         self.table.setItem(idx, 4, o_item)
 
-        # Delete button (QPushButton is always centered in cell)
+        # Delete button
         del_btn = QPushButton("🗑️")
-        del_btn.clicked.connect(lambda: self.remove_class_row(idx))
+        del_btn.clicked.connect(lambda _, row=idx: self.remove_class_row(row))
         self.table.setCellWidget(idx, 5, del_btn)
-
-        self.validate_rows()
 
     def remove_class_row(self, row):
         self.table.removeRow(row)
         self.update_indexes()
-
-        self.validate_rows()
 
     def update_indexes(self):
         for i in range(self.table.rowCount()):
@@ -111,5 +104,3 @@ class ClassesWidget(QWidget):
                 entry.get("weight", 1.0),
                 entry.get("oversample", 1.0),
             )
-        
-        self.validate_rows()

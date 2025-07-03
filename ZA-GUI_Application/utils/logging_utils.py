@@ -1,3 +1,4 @@
+
 # utils/logging_utils.py
 
 import logging
@@ -18,7 +19,7 @@ def setup_worker_logging(log_path):
     )
 
     # File handler (append mode)
-    fh = logging.FileHandler(log_path, mode="a", encoding="utf-8")
+    fh = logging.FileHandler(log_path, mode="w", encoding="utf-8")
     fh.setFormatter(formatter)
     logger.addHandler(fh)
 

@@ -19,6 +19,7 @@ from PyQt6.QtGui import QIcon, QCloseEvent
 from PyQt6.QtCore import Qt, QSettings
 
 from widgets.ClassesWidget import ClassesWidget
+from widgets.ResumeWidget import ResumeWidget
 from utils.process_utils import kill_process_tree, resource_path, safe_slot
 from trainer.training_worker import training_worker
 import shutil
@@ -147,34 +148,6 @@ class YOLOTrainer(QWidget):
         logging.debug("Navigate: %d -> %d", prev, idx)
         self.stack.setCurrentIndex(idx)
 
-    def _handle_inmemory_toggle(self, checked: bool):
-        self.workers_input.setDisabled(checked)
-        self.pinmemory_checkbox.setDisabled(checked)
-        self.persistent_checkbox.setDisabled(checked)
-        self.prefetch_spinbox.setDisabled(checked)
-        self.cache_checkbox.setDisabled(checked)
-
-        # Grey out the label for prefetch as well
-        if hasattr(self, 'prefetch_label'):
-            self.prefetch_label.setEnabled(not checked)
-        
-        msg = "Disabled because In-Memory Dataset is enabled (forces workers=0)"
-        if checked:
-            self.workers_input.setToolTip(msg)
-            self.pinmemory_checkbox.setToolTip(msg)
-            self.persistent_checkbox.setToolTip(msg)
-            self.prefetch_spinbox.setToolTip(msg)
-            self.cache_checkbox.setToolTip(msg)
-        else:
-            self.workers_input.setToolTip("")
-            self.pinmemory_checkbox.setToolTip("")
-            self.persistent_checkbox.setToolTip("")
-            self.prefetch_spinbox.setToolTip("")
-            self.cache_checkbox.setToolTip("")
-
-        if hasattr(self, "inmemory_info_frame"):
-            self.inmemory_info_frame.setVisible(checked)
-
     def _init_page_zero(self):
         p = QWidget()
         l = QVBoxLayout()
@@ -202,43 +175,6 @@ class YOLOTrainer(QWidget):
         pf_h.addWidget(self.prefetch_spinbox)
         pf_h.setSpacing(4)
         l.addLayout(pf_h)
-
-        self.inmemory_checkbox = QCheckBox("Use In‑Memory Dataset")
-        self.inmemory_checkbox.toggled.connect(self._handle_inmemory_toggle)
-        l.addWidget(self.inmemory_checkbox)
-
-        # Info label with tight padding/margin
-        common_style = (
-            "color: gray; font-size: 9pt; font-style: italic;"
-            "margin-top:0px;margin-bottom:0px;margin-left:0px;margin-right:0px;"
-            "padding-top:2px;padding-bottom:2px;padding-left:8px;padding-right:8px;"
-        )
-        self.inmemory_combined_label = QLabel(
-            "Disables worker-related options to prevent crashes.<br>"
-            "<span style='color:#888;'>Note: Ultralytics YOLO will still load images from disk.</span><br>"
-            "<b>'In-Memory Dataset'</b> only sets workers=0 to avoid crashes.<br>"
-            "<span style='color:#c77d00;'>Full in-memory loading is available with custom training scripts.</span>"
-        )
-        self.inmemory_combined_label.setStyleSheet(common_style)
-        self.inmemory_combined_label.setWordWrap(True)
-        self.inmemory_combined_label.setTextFormat(Qt.TextFormat.RichText)
-
-        self.inmemory_info_frame = QFrame()
-        info_layout = QVBoxLayout()
-        info_layout.setContentsMargins(0, 0, 0, 0)
-        info_layout.setSpacing(0)
-        info_layout.addWidget(self.inmemory_combined_label)
-        self.inmemory_info_frame.setLayout(info_layout)
-        self.inmemory_info_frame.setVisible(self.inmemory_checkbox.isChecked())
-        self.inmemory_info_frame.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
-        l.addWidget(self.inmemory_info_frame)
-
-        # Add a little extra spacing before the next checkbox
-        l.addSpacing(2)
-
-        self.augment_checkbox = QCheckBox("Enable Light Augmentation (RAM Only)")
-        self.augment_checkbox.setChecked(False)
-        l.addWidget(self.augment_checkbox)
 
         nav = QHBoxLayout()
         prev = QPushButton("Prev")
@@ -291,14 +227,12 @@ class YOLOTrainer(QWidget):
 
         # Basic Training Inputs
         self.epochs_input = self.create_spinbox("Epochs:", 1, 999, 300, l)
-        self.imgsz_input = self.create_combobox("Image Size:", ["320", "416", "512", "640", "1280"], 3, l)
+        self.imgsz_input = self.create_combobox("Image Size:", ["512", "608", "640", "672", "704", "736", "768", "800"], 2, l)
         self.batch_input = self.create_spinbox("Batch Size:", 1, 999, 16, l)
         self.device_input = self.create_combobox("Device:", ["cuda", "cpu"], 0, l)
         self.workers_input = self.create_spinbox("Workers:", 1, 999, 8, l)
         hname = QHBoxLayout(); hname.addWidget(QLabel("Experiment Name:"))
         self.name_input = QLineEdit("exp"); hname.addWidget(self.name_input); l.addLayout(hname)
-
-        self._handle_inmemory_toggle(self.inmemory_checkbox.isChecked())
 
         # Navigation
         nav = QHBoxLayout()
@@ -394,32 +328,52 @@ class YOLOTrainer(QWidget):
 
     # Page 6: Output & Launch
     def _init_page_six(self):
-        p = QWidget(); l = QVBoxLayout()
+        p = QWidget()
+        l = QVBoxLayout()
+        l.setSpacing(6)
+        l.setContentsMargins(12, 8, 12, 8)
+
         header = QLabel("Output & Launch", alignment=Qt.AlignmentFlag.AlignCenter)
         l.addWidget(header)
-        self.output_label = QLabel("Output Dir: Not selected", alignment=Qt.AlignmentFlag.AlignCenter)
-        l.addWidget(self.output_label)
-        b = QPushButton("Browse Output Dir"); b.clicked.connect(self._log_action(self.select_output_dir, "Browse Output Dir")); l.addWidget(b)
-        b = QPushButton("Start Training"); b.clicked.connect(self._log_action(self.start_training, "Start Training")); l.addWidget(b)
-        
-        nav = QHBoxLayout()
-        bprev = QPushButton("Prev")
-        bprev.clicked.connect(lambda: self.go_to_page(5))
-        nav.addWidget(bprev)
 
-        nav.addStretch()
+        self.output_dir_bar = QLineEdit()
+        self.output_dir_bar.setReadOnly(True)
+        self.output_dir_bar.setPlaceholderText("Output Dir: Not selected")
+        self.output_dir_bar.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.output_dir_bar.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        l.addWidget(self.output_dir_bar)
 
-        bnext = QPushButton("Next")
-        bnext.clicked.connect(lambda: self.go_to_page(0))  # Go to Page 0
-        nav.addWidget(bnext)
+        b = QPushButton("Browse Output Dir")
+        b.clicked.connect(self._log_action(self.select_output_dir, "Browse Output Dir"))
+        l.addWidget(b)
+
+        resume_h = QHBoxLayout()
+        self.resume_widget = ResumeWidget()
+        self.resume_widget.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        resume_h.addWidget(self.resume_widget)
+        resume_h.addStretch()
+        l.addLayout(resume_h)
+
+        b = QPushButton("Start Training")
+        b.clicked.connect(self._log_action(self.start_training, "Start Training"))
+        l.addWidget(b)
 
         b_clean = QPushButton("Clean All Cache")
         b_clean.clicked.connect(self._log_action(self.clean_cache, "Clean All Cache"))
         l.addWidget(b_clean)
 
+        nav = QHBoxLayout()
+        bprev = QPushButton("Prev")
+        bprev.clicked.connect(lambda: self.go_to_page(5))
+        nav.addWidget(bprev)
+        nav.addStretch()
+        bnext = QPushButton("Next")
+        bnext.clicked.connect(lambda: self.go_to_page(0))
+        nav.addWidget(bnext)
         l.addLayout(nav)
 
-        p.setLayout(l); self.stack.addWidget(p)
+        p.setLayout(l)
+        self.stack.addWidget(p)
 
     # Helper to log actions (ignore any signal args)
     def _log_action(self, fn, msg):
@@ -435,7 +389,6 @@ class YOLOTrainer(QWidget):
             "pin_memory": self.pinmemory_checkbox,
             "persistent_workers": self.persistent_checkbox,
             "prefetch_factor": self.prefetch_spinbox,
-            "in_memory": self.inmemory_checkbox,
             "epochs": self.epochs_input,
             "imgsz": self.imgsz_input,
             "batch": self.batch_input,
@@ -534,10 +487,14 @@ class YOLOTrainer(QWidget):
         p = QFileDialog.getExistingDirectory(self, "Select Output Directory")
         if p:
             self.output_dir = p
-            self.output_label.setText(f"Output Dir: {p}")
+            self.resume_widget.reset(p)
+            self.output_dir_bar.setText(p)
+            self.output_dir_bar.setEnabled(True)
             self._save_last_output_dir()
             logging.info("Output directory selected: %s", p)
         else:
+            self.output_dir_bar.setText("")
+            self.output_dir_bar.setPlaceholderText("Output Dir: Not selected")
             logging.info("Output directory selection canceled.")
 
     # Saving/loading settings
@@ -557,7 +514,8 @@ class YOLOTrainer(QWidget):
                 d = open(fp).read().strip()
                 if os.path.isdir(d):
                     self.output_dir = d
-                    self.output_label.setText(f"Output Dir: {d}")
+                    self.output_dir_bar.setText(d)
+                    self.output_dir_bar.setEnabled(bool(self.output_dir))
         except Exception as e:
             logging.warning("Failed to load last output dir: %s", e)
 
@@ -580,8 +538,6 @@ class YOLOTrainer(QWidget):
             "pin_memory": self.pinmemory_checkbox.isChecked(),
             "persistent_workers": self.persistent_checkbox.isChecked(),
             "prefetch_factor": self.prefetch_spinbox.value(),
-            "in_memory": self.inmemory_checkbox.isChecked(),
-            "augment": self.augment_checkbox.isChecked(),
             "scratch_mode": self.model_type_combo.currentText().endswith("yaml"),
             "model_paths": self.model_paths,
             "dataset_path": self.dataset_path,
@@ -625,6 +581,8 @@ class YOLOTrainer(QWidget):
             "width_multiple": self.width_input.value(),
             "anchors": json.loads(self.anchors_input.text()),
             "last_model_type_index": self.model_type_combo.currentIndex(),
+            "resume_checked": self.resume_widget.is_checked(),
+            "resume_path": self.resume_widget.get_resume_path()
         }
 
         settings_path = os.path.join(self.output_dir, "settings.json")
@@ -655,11 +613,10 @@ class YOLOTrainer(QWidget):
             if not isinstance(s, dict):
                 logging.warning("Settings file corrupted. Resetting to empty config.")
                 s = {}
+            self.cache_checkbox.setChecked(s.get("cache", False))
             self.pinmemory_checkbox.setChecked(s.get("pin_memory", False))
             self.persistent_checkbox.setChecked(s.get("persistent_workers", False))
             self.prefetch_spinbox.setValue(s.get("prefetch_factor", 2))
-            self.inmemory_checkbox.setChecked(s.get("in_memory", False))
-            self.augment_checkbox.setChecked(s.get("augment", False))
             if "last_model_type_index" in s:
                 self.model_type_combo.setCurrentIndex(s["last_model_type_index"])
 
@@ -720,7 +677,14 @@ class YOLOTrainer(QWidget):
             if self.val_path:
                 self.val_path_label.setText(f"Validation: {self.val_path}")
             if self.output_dir:
-                self.output_label.setText(f"Output Dir: {self.output_dir}")
+                self.output_dir_bar.setText(self.output_dir)
+                self.output_dir_bar.setEnabled(bool(self.output_dir))
+
+            # Restore ResumeWidget state
+            if "resume_checked" in s:
+                self.resume_widget.set_checked(s.get("resume_checked", False))
+            if "resume_path" in s:
+                self.resume_widget.set_resume_path(s.get("resume_path", ""))
 
             logging.info("Loaded settings.json")
         except Exception as e:
@@ -856,33 +820,13 @@ class YOLOTrainer(QWidget):
         # Step 3: Save current GUI settings
         self._save_settings()
 
-        # --- Warning: Light Augmentation + Data Augmentation both enabled ---
-        if self.inmemory_checkbox.isChecked() and self.augment_checkbox.isChecked():
-            # Check if any YOLO augment params are non-zero
-            yolo_aug_params = [
-                self.hsv_h_input.value(),
-                self.hsv_s_input.value(),
-                self.hsv_v_input.value(),
-                self.degrees_input.value(),
-                self.translate_input.value(),
-                self.scale_input.value(),
-                self.shear_input.value(),
-                self.mosaic_input.value(),
-                self.mixup_input.value(),
-                self.copy_paste_input.value()
-            ]
-            if any(p > 0 for p in yolo_aug_params):
-                logging.warning("Both Light Augmentation (RAM) and YOLO Augmentations are enabled. This may lead to over-augmentation.")
-                QMessageBox.warning(self, "Warning",
-                    "Both 'Light Augmentation' (RAM only) and YOLO's data augmentations are enabled.\n"
-                    "This may cause excessive transformation of images.\n\n"
-                    "You can disable one of them in the settings if needed."
-                )
-
         # Step 4: Load back saved settings for reuse
         settings_path = os.path.join(self.output_dir, "settings.json")
         with open(settings_path, "r") as f:
             base_settings = json.load(f)
+
+        resume_enabled = self.resume_widget.is_checked()
+        resume_path = self.resume_widget.get_resume_path()
 
         device_str = self.device_input.currentText()
 
@@ -961,13 +905,10 @@ class YOLOTrainer(QWidget):
                 "model_name": model_name,
                 "classes": self.classes_widget.get_classes()
             })
-            # Force dataloader settings for in-memory
-            if self.inmemory_checkbox.isChecked():
-                cfg["workers"] = 0
-                cfg["pin_memory"] = False
-                cfg["persistent_workers"] = False
-                cfg["prefetch_factor"] = 2
-
+            
+            cfg["resume"] = resume_enabled and bool(resume_path)
+            cfg["resume_path"] = resume_path if resume_enabled else ""
+            
             cfg_path = os.path.join(out_dir, "train_config.json")
             with open(cfg_path, "w") as f:
                 json.dump(cfg, f, indent=2)
@@ -1046,15 +987,12 @@ if __name__ == "__main__":
 
     if "--train" in sys.argv:
         import json
-        from trainer.training_worker import training_worker, inmemory_training_worker
+        from trainer.training_worker import training_worker
 
         config_index = sys.argv.index("--train") + 1
         config_path = sys.argv[config_index]
         with open(config_path, "r") as f:
             config = json.load(f)
-        if config.get("in_memory", False):
-            inmemory_training_worker(config_path)
-        else:
             training_worker()
     else:
         import ctypes

@@ -1,43 +1,5 @@
 # trainer/training_worker.py
 
-def inmemory_training_worker(config_path):
-    import os, sys, json, logging, torch
-    from ultralytics import YOLO
-    from datasets.in_memory_dataset import InMemoryDataset
-    from torch.utils.data import DataLoader
-
-    # Setup logging, device, etc. (reuse your code as needed)
-    with open(config_path, "r") as f:
-        config = json.load(f)
-    yaml_path = config["yaml_path"]
-
-    device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
-    model = YOLO(config["model_path"])
-    model.to(device)
-
-    # Load both train and val sets fully into RAM
-    train_dataset = InMemoryDataset(yaml_path, split="train", augment=True, verbose=True)
-    val_dataset = InMemoryDataset(yaml_path, split="val", augment=False, verbose=True)
-    train_loader = DataLoader(train_dataset, batch_size=config["batch"], shuffle=True, num_workers=0)
-    val_loader = DataLoader(val_dataset, batch_size=config["batch"], shuffle=False, num_workers=0)
-
-    optimizer = torch.optim.SGD(model.parameters(), lr=config["lr0"], momentum=config["momentum"])
-
-    for epoch in range(config["epochs"]):
-        model.train()
-        for imgs, labels in train_loader:
-            imgs = imgs.to(device)
-            labels = labels.to(device)
-            results = model(imgs)
-            loss = results["loss"] if isinstance(results, dict) else results[0]
-            optimizer.zero_grad()
-            loss.backward()
-            optimizer.step()
-        # Optionally validate here
-        print(f"Epoch {epoch+1}/{config['epochs']} complete.")
-
-    print("In-memory training complete.")
-
 def training_worker():
     print("[!] training_worker() started", flush=True)
     try:
@@ -75,9 +37,8 @@ def training_worker():
             with open(config_path, "r") as f:
                 config = json.load(f)
                 class_info = config.get("classes", [])
-                class_weights = [entry.get("weight", 1.0) for entry in class_info]
-                class_oversample = [entry.get("oversample", 1.0) for entry in class_info]
-                num_classes = len(class_info)
+                resume = config.get("resume", False)
+                resume_path = config.get("resume_path", "")
         except Exception as e:
             print(f"Failed to load JSON config: {e}", flush=True)
             sys.exit(1)
@@ -135,16 +96,6 @@ def training_worker():
             "persistent_workers": config.get("persistent_workers", False),
         }
 
-        if config.get("in_memory", False):
-            dataloader_args["num_workers"] = 0
-        else:
-            dataloader_args["num_workers"] = config.get("workers", 1)
-            dataloader_args["prefetch_factor"] = config.get("prefetch_factor", 2)
-
-        if dataloader_args.get("num_workers", 1) == 0:
-            dataloader_args.pop("prefetch_factor", None)
-            dataloader_args["persistent_workers"] = False
-
         valid_yolo_keys = {
             "epochs", "imgsz", "batch", "device", "name", "workers",
             "lr0", "lrf", "momentum", "weight_decay",
@@ -167,14 +118,6 @@ def training_worker():
         logging.debug("YOLO training parameters: %s", yolo_params)
         logging.debug("Dataloader parameters: %s", dataloader_args)
 
-        import os
-        print("==> YAML path from config:", config["yaml_path"])
-        print("==> Absolute path:", os.path.abspath(config["yaml_path"]))
-        print("==> Exists?", os.path.isfile(config["yaml_path"]))
-        with open(config["yaml_path"], "r") as f:
-            print("==> YAML file content:")
-            print(f.read())
-
         # Step 7: Training
         try:
             print(f"[DEBUG] model.train() will use data file: {config['yaml_path']}")
@@ -185,6 +128,7 @@ def training_worker():
                 exist_ok=True,
                 optimizer="sgd",
                 name=name,
+                resume=resume_path if resume and resume_path else False,
                 **{k: v for k, v in yolo_params.items() if k != "name"}
             )
         except Exception:
@@ -227,8 +171,4 @@ if __name__ == "__main__":
         config_path = sys.argv[config_index]
         with open(config_path, "r") as f:
             config = json.load(f)
-        # Call the right function
-        if config.get("in_memory", False):
-            inmemory_training_worker(config_path)
-        else:
             training_worker()
