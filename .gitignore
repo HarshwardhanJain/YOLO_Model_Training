@@ -12,7 +12,8 @@ yolo11n.pt
 
 RDD2022/
 runs/
-W-Smaller-Dataset/
+W1-Smaller-Dataset/
+W2-Smaller-Dataset/
 
 Z1-Main-Output-Folder/output_model_1/runs/
 Z1-Main-Output-Folder/output_model_2/runs/

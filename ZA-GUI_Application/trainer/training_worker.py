@@ -20,14 +20,11 @@ def training_worker():
                 raise FileNotFoundError(f"Config file not found: {config_path}")
 
         except Exception as e:
-            with open("crash_log.txt", "w") as f:
+            # Use a safe fallback location for truly early crashes
+            with open("early_crash.log", "w") as f:
                 f.write("[EARLY CRASH] Training process failed to start:\n")
                 f.write(traceback.format_exc())
-            print("Early fatal error occurred. See crash_log.txt", flush=True)
-            sys.exit(1)
-
-        if not os.path.isfile(config_path):
-            print(f"Error: Config file not found: {config_path}", flush=True)
+            print("Early fatal error occurred. See early_crash.log", flush=True)
             sys.exit(1)
 
         print(f"[Worker] Loading training config: {config_path}", flush=True)
@@ -46,9 +43,19 @@ def training_worker():
         run_id = config.get("run_id", datetime.now().strftime("%Y%m%d_%H%M%S_%f"))
         output_dir = os.path.dirname(config_path)
 
-        # Step 3: Setup logging
+        # Step 3: Setup logging (use per-run log_path and crash_log_path from config)
         os.makedirs(output_dir, exist_ok=True)
         worker_log_path = config.get("log_path", os.path.join(output_dir, f"worker_{run_id}.log"))
+        crash_log_path = config.get("crash_log_path", os.path.join(output_dir, f"crash_{run_id}.log"))
+
+        # Patch sys.excepthook for unhandled exceptions (also covers import-time errors)
+        import sys
+        def excepthook(exc_type, exc_value, exc_traceback):
+            with open(crash_log_path, "a", encoding="utf-8") as f:
+                f.write("[UNHANDLED EXCEPTION]\n")
+                traceback.print_exception(exc_type, exc_value, exc_traceback, file=f)
+            print("[Worker] FATAL ERROR. See:", crash_log_path, flush=True)
+        sys.excepthook = excepthook
 
         from utils.logging_utils import setup_worker_logging
         setup_worker_logging(worker_log_path)
@@ -83,6 +90,9 @@ def training_worker():
             model = YOLO(config["model_path"])
         except Exception as e:
             logging.error("Failed to load YOLO model: %s", e)
+            with open(crash_log_path, "a", encoding="utf-8") as f:
+                f.write("[MODEL LOAD ERROR]\n")
+                f.write(traceback.format_exc())
             sys.exit(1)
 
         project = os.path.join(os.path.dirname(config["yaml_path"]), "runs")
@@ -122,17 +132,21 @@ def training_worker():
         try:
             print(f"[DEBUG] model.train() will use data file: {config['yaml_path']}")
             print(f"[DEBUG] File exists? {os.path.isfile(config['yaml_path'])}")
+            optimizer_choice = config.get("optimizer", "sgd")
             model.train(
                 data=os.path.abspath(config["yaml_path"]),
                 project=project,
                 exist_ok=True,
-                optimizer="sgd",
+                optimizer=optimizer_choice,
                 name=name,
                 resume=resume_path if resume and resume_path else False,
                 **{k: v for k, v in yolo_params.items() if k != "name"}
             )
         except Exception:
             logging.error("Training failed:\n%s", traceback.format_exc())
+            with open(crash_log_path, "a", encoding="utf-8") as f:
+                f.write("[TRAINING FAILURE]\n")
+                f.write(traceback.format_exc())
             sys.exit(1)
 
         logging.info("Training completed successfully.")
@@ -149,22 +163,33 @@ def training_worker():
             pass
 
         sys.exit(0)
-    except Exception as e:
+    except Exception:
         import traceback
-        print("==== EXCEPTION OCCURRED ====")
-        print(traceback.format_exc())
-        crash_log_path = os.path.join(os.path.dirname(sys.argv[0]), "fatal_crash.log")
+        # Even outer crash uses per-run crash_log_path if config loaded, else fallback.
+        crash_log_path = None
         try:
-            crash_log_path = config.get("crash_log_path", crash_log_path)
+            config_path = None
+            for arg in sys.argv:
+                if arg.endswith(".json") and os.path.isfile(arg):
+                    config_path = arg
+                    break
+            if config_path:
+                with open(config_path, "r") as f:
+                    config = json.load(f)
+                    crash_log_path = config.get("crash_log_path")
         except Exception:
             pass
-        with open(crash_log_path, "w") as f:
+        if not crash_log_path:
+            crash_log_path = "fatal_crash.log"
+        with open(crash_log_path, "a", encoding="utf-8") as f:
+            f.write("[FATAL EXCEPTION]\n")
             f.write(traceback.format_exc())
-        input("Press Enter to exit...")
+        print("==== FATAL EXCEPTION OCCURRED ====")
+        print(traceback.format_exc())
         sys.exit(1)
 
 if __name__ == "__main__":
-    import sys, json, os
+    import sys, json
 
     if "--train" in sys.argv:
         config_index = sys.argv.index("--train") + 1

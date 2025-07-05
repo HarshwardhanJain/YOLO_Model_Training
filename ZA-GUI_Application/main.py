@@ -23,6 +23,15 @@ from widgets.ResumeWidget import ResumeWidget
 from utils.process_utils import kill_process_tree, resource_path, safe_slot
 from trainer.training_worker import training_worker
 import shutil
+import re
+
+def extract_yolo_model_version(model_path):
+    base = os.path.basename(model_path)
+    match = re.search(r'(yolov\d+[a-z]*)', base, re.IGNORECASE)
+    if match:
+        return match.group(1)
+    else:
+        return os.path.splitext(base)[0]
 
 os.environ["YOLO_IGNORE_PERSISTENT_CACHE_ERRORS"] = "1"
 
@@ -226,12 +235,12 @@ class YOLOTrainer(QWidget):
         l.addWidget(self.classes_widget)
 
         # Basic Training Inputs
-        self.epochs_input = self.create_spinbox("Epochs:", 1, 999, 300, l)
-        self.imgsz_input = self.create_combobox("Image Size:", ["512", "608", "640", "672", "704", "736", "768", "800"], 2, l)
-        self.batch_input = self.create_spinbox("Batch Size:", 1, 999, 16, l)
-        self.device_input = self.create_combobox("Device:", ["cuda", "cpu"], 0, l)
-        self.workers_input = self.create_spinbox("Workers:", 1, 999, 8, l)
-        hname = QHBoxLayout(); hname.addWidget(QLabel("Experiment Name:"))
+        self.epochs_input = self.create_spinbox("Epochs (epochs):", 1, 999, 300, l)
+        self.imgsz_input = self.create_combobox("Image Size (imgsz):", ["512", "608", "640", "672", "704", "736", "768", "800"], 2, l)
+        self.batch_input = self.create_spinbox("Batch Size (batch):", 1, 999, 16, l)
+        self.device_input = self.create_combobox("Device (device):", ["cuda", "cpu"], 0, l)
+        self.workers_input = self.create_spinbox("Workers (workers):", 1, 999, 8, l)
+        hname = QHBoxLayout(); hname.addWidget(QLabel("Experiment Name (name):"))
         self.name_input = QLineEdit("exp"); hname.addWidget(self.name_input); l.addLayout(hname)
 
         # Navigation
@@ -251,11 +260,12 @@ class YOLOTrainer(QWidget):
         p = QWidget(); l = QVBoxLayout()
         header = QLabel("Optimizer & LR Schedule", alignment=Qt.AlignmentFlag.AlignCenter)
         l.addWidget(header)
-        self.lr0_input = self.create_doublespinbox("Initial LR:", 1e-6, 1.0, 0.01, l)
-        self.lrf_input = self.create_doublespinbox("Final LR Factor:", 0.0, 1.0, 0.01, l)
-        self.momentum_input = self.create_doublespinbox("Momentum:", 0.0, 1.0, 0.937, l)
-        self.weight_decay_input = self.create_doublespinbox("Weight Decay:", 0.0, 1.0, 0.0005, l)
-        self.patience_input = self.create_spinbox("Patience (epochs, F1):", 1, 100, 5, l)  # default 5
+        self.optimizer_input = self.create_combobox("Optimizer (optimizer):", ["sgd", "adam", "adamw", "rmsprop"], 0, l)
+        self.lr0_input = self.create_doublespinbox("Initial LR (lr0):", 1e-6, 1.0, 0.01, l)
+        self.lrf_input = self.create_doublespinbox("Final LR Factor (lrf):", 0.0, 1.0, 0.01, l)
+        self.momentum_input = self.create_doublespinbox("Momentum (momentum):", 0.0, 1.0, 0.937, l)
+        self.weight_decay_input = self.create_doublespinbox("Weight Decay (weight_decay):", 0.0, 1.0, 0.0005, l)
+        self.patience_input = self.create_spinbox("Patience (patience):", 1, 100, 5, l)
         nav = QHBoxLayout()
         b = QPushButton("Prev"); b.clicked.connect(lambda: self.go_to_page(1)); nav.addWidget(b)
         nav.addStretch()
@@ -268,15 +278,13 @@ class YOLOTrainer(QWidget):
         p = QWidget(); l = QVBoxLayout()
         header = QLabel("Warmup & Loss Gains", alignment=Qt.AlignmentFlag.AlignCenter)
         l.addWidget(header)
-        self.warmup_epochs_input = self.create_doublespinbox("Warmup Epochs:", 0.0, 10.0, 3.0, l)
-        self.warmup_momentum_input = self.create_doublespinbox("Warmup Momentum:", 0.0, 1.0, 0.8, l)
-        self.warmup_bias_lr_input = self.create_doublespinbox("Warmup Bias LR:", 0.0, 1.0, 0.1, l)
-        self.box_input = self.create_doublespinbox("Box Loss Gain:", 0.0, 1.0, 0.05, l)
-        self.cls_input = self.create_doublespinbox("Class Loss Gain:", 0.0, 1.0, 0.5, l)
-        self.dfl_input = self.create_doublespinbox("DFL Gain:", 0.0, 5.0, 1.5, l)
-        self.label_smoothing_input = self.create_doublespinbox("Label Smoothing:", 0.0, 1.0, 0.0, l)
-        self.anchor_t_input = self.create_doublespinbox("Anchor Threshold:", 0.0, 10.0, 4.0, l)
-        self.fl_gamma_input = self.create_doublespinbox("Focal Loss Gamma:", 0.0, 5.0, 0.0, l)
+        self.warmup_epochs_input = self.create_doublespinbox("Warmup Epochs (warmup_epochs):", 0.0, 10.0, 3.0, l)
+        self.warmup_momentum_input = self.create_doublespinbox("Warmup Momentum (warmup_momentum):", 0.0, 1.0, 0.8, l)
+        self.warmup_bias_lr_input = self.create_doublespinbox("Warmup Bias LR (warmup_bias_lr):", 0.0, 1.0, 0.1, l)
+        self.box_input = self.create_doublespinbox("Box Loss Gain (box):", 0.0, 1.0, 0.05, l)
+        self.cls_input = self.create_doublespinbox("Class Loss Gain (cls):", 0.0, 1.0, 0.5, l)
+        self.dfl_input = self.create_doublespinbox("DFL Gain (dfl):", 0.0, 5.0, 1.5, l)
+        self.label_smoothing_input = self.create_doublespinbox("Label Smoothing (label_smoothing):", 0.0, 1.0, 0.0, l)
         nav = QHBoxLayout()
         b = QPushButton("Prev"); b.clicked.connect(lambda: self.go_to_page(2)); nav.addWidget(b)
         nav.addStretch()
@@ -289,16 +297,16 @@ class YOLOTrainer(QWidget):
         p = QWidget(); l = QVBoxLayout()
         header = QLabel("Data Augmentation", alignment=Qt.AlignmentFlag.AlignCenter)
         l.addWidget(header)
-        self.hsv_h_input = self.create_doublespinbox("Hue Augment:", 0.0, 1.0, 0.015, l)
-        self.hsv_s_input = self.create_doublespinbox("Sat Augment:", 0.0, 1.0, 0.7, l)
-        self.hsv_v_input = self.create_doublespinbox("Val Augment:", 0.0, 1.0, 0.4, l)
-        self.degrees_input = self.create_doublespinbox("Rotation:", 0.0, 180.0, 0.0, l)
-        self.translate_input = self.create_doublespinbox("Translation:", 0.0, 1.0, 0.1, l)
-        self.scale_input = self.create_doublespinbox("Scale:", 0.0, 1.0, 0.5, l)
-        self.shear_input = self.create_doublespinbox("Shear:", 0.0, 1.0, 0.0, l)
-        self.mosaic_input = self.create_doublespinbox("Mosaic:", 0.0, 1.0, 1.0, l)
-        self.mixup_input = self.create_doublespinbox("Mixup:", 0.0, 1.0, 0.0, l)
-        self.copy_paste_input = self.create_doublespinbox("CopyPaste:", 0.0, 1.0, 0.0, l)
+        self.hsv_h_input = self.create_doublespinbox("Hue Augment (hsv_h):", 0.0, 1.0, 0.015, l)
+        self.hsv_s_input = self.create_doublespinbox("Sat Augment (hsv_s):", 0.0, 1.0, 0.7, l)
+        self.hsv_v_input = self.create_doublespinbox("Val Augment (hsv_v):", 0.0, 1.0, 0.4, l)
+        self.degrees_input = self.create_doublespinbox("Rotation (degrees):", 0.0, 180.0, 0.0, l)
+        self.translate_input = self.create_doublespinbox("Translation (translate):", 0.0, 1.0, 0.1, l)
+        self.scale_input = self.create_doublespinbox("Scale (scale):", 0.0, 1.0, 0.5, l)
+        self.shear_input = self.create_doublespinbox("Shear (shear):", 0.0, 1.0, 0.0, l)
+        self.mosaic_input = self.create_doublespinbox("Mosaic (mosaic):", 0.0, 1.0, 1.0, l)
+        self.mixup_input = self.create_doublespinbox("Mixup (mixup):", 0.0, 1.0, 0.0, l)
+        self.copy_paste_input = self.create_doublespinbox("CopyPaste (copy_paste):", 0.0, 1.0, 0.0, l)
         nav = QHBoxLayout()
         b = QPushButton("Prev"); b.clicked.connect(lambda: self.go_to_page(3)); nav.addWidget(b)
         nav.addStretch()
@@ -311,12 +319,12 @@ class YOLOTrainer(QWidget):
         p = QWidget(); l = QVBoxLayout()
         header = QLabel("Post‑processing & Architecture", alignment=Qt.AlignmentFlag.AlignCenter)
         l.addWidget(header)
-        self.conf_input = self.create_doublespinbox("Confidence:", 0.0, 1.0, 0.25, l)
-        self.iou_input = self.create_doublespinbox("IoU NMS:", 0.0, 1.0, 0.45, l)
-        self.max_det_input = self.create_spinbox("Max Det:", 1, 1000, 300, l)
-        self.depth_input = self.create_doublespinbox("Depth Mul:", 0.0, 5.0, 0.33, l)
-        self.width_input = self.create_doublespinbox("Width Mul:", 0.0, 5.0, 0.50, l)
-        h = QHBoxLayout(); h.addWidget(QLabel("Anchors JSON:"))
+        self.conf_input = self.create_doublespinbox("Confidence (conf):", 0.0, 1.0, 0.25, l)
+        self.iou_input = self.create_doublespinbox("IoU NMS (iou):", 0.0, 1.0, 0.45, l)
+        self.max_det_input = self.create_spinbox("Max Det (max_det):", 1, 1000, 300, l)
+        self.depth_input = self.create_doublespinbox("Depth Mul (depth_multiple):", 0.0, 5.0, 0.33, l)
+        self.width_input = self.create_doublespinbox("Width Mul (width_multiple):", 0.0, 5.0, 0.50, l)
+        h = QHBoxLayout(); h.addWidget(QLabel("Anchors JSON (anchors):"))
         self.anchors_input = QLineEdit("[[12,16,19,36,40,28],[36,75,76,55,72,146],[142,110,192,243,459,401]]")
         h.addWidget(self.anchors_input); l.addLayout(h)
         nav = QHBoxLayout()
@@ -400,6 +408,7 @@ class YOLOTrainer(QWidget):
             "momentum": self.momentum_input,
             "weight_decay": self.weight_decay_input,
             "patience": self.patience_input,
+            "optimizer": self.optimizer_input,
             "warmup_epochs": self.warmup_epochs_input,
             "warmup_momentum": self.warmup_momentum_input,
             "warmup_bias_lr": self.warmup_bias_lr_input,
@@ -407,8 +416,6 @@ class YOLOTrainer(QWidget):
             "cls": self.cls_input,
             "dfl": self.dfl_input,
             "label_smoothing": self.label_smoothing_input,
-            "anchor_t": self.anchor_t_input,
-            "fl_gamma": self.fl_gamma_input,
             "hsv_h": self.hsv_h_input,
             "hsv_s": self.hsv_s_input,
             "hsv_v": self.hsv_v_input,
@@ -534,10 +541,12 @@ class YOLOTrainer(QWidget):
 
         os.makedirs(self.output_dir, exist_ok=True)
         settings = {
+            # Page 0
             "cache": self.cache_checkbox.isChecked(),
             "pin_memory": self.pinmemory_checkbox.isChecked(),
             "persistent_workers": self.persistent_checkbox.isChecked(),
             "prefetch_factor": self.prefetch_spinbox.value(),
+            # Page 1
             "scratch_mode": self.model_type_combo.currentText().endswith("yaml"),
             "model_paths": self.model_paths,
             "dataset_path": self.dataset_path,
@@ -550,11 +559,14 @@ class YOLOTrainer(QWidget):
             "device": self.device_input.currentText(),
             "workers": self.workers_input.value(),
             "name": self.name_input.text(),
+            # Page 2
             "lr0": self.lr0_input.value(),
             "lrf": self.lrf_input.value(),
             "momentum": self.momentum_input.value(),
             "weight_decay": self.weight_decay_input.value(),
             "patience": self.patience_input.value(),
+            "optimizer": self.optimizer_input.currentText(),
+            # Page 3
             "warmup_epochs": self.warmup_epochs_input.value(),
             "warmup_momentum": self.warmup_momentum_input.value(),
             "warmup_bias_lr": self.warmup_bias_lr_input.value(),
@@ -562,8 +574,7 @@ class YOLOTrainer(QWidget):
             "cls": self.cls_input.value(),
             "dfl": self.dfl_input.value(),
             "label_smoothing": self.label_smoothing_input.value(),
-            "anchor_t": self.anchor_t_input.value(),
-            "fl_gamma": self.fl_gamma_input.value(),
+            # Page 4
             "hsv_h": self.hsv_h_input.value(),
             "hsv_s": self.hsv_s_input.value(),
             "hsv_v": self.hsv_v_input.value(),
@@ -574,12 +585,14 @@ class YOLOTrainer(QWidget):
             "mosaic": self.mosaic_input.value(),
             "mixup": self.mixup_input.value(),
             "copy_paste": self.copy_paste_input.value(),
+            # Page 5
             "conf": self.conf_input.value(),
             "iou": self.iou_input.value(),
             "max_det": self.max_det_input.value(),
             "depth_multiple": self.depth_input.value(),
             "width_multiple": self.width_input.value(),
             "anchors": json.loads(self.anchors_input.text()),
+            # Page 6
             "last_model_type_index": self.model_type_combo.currentIndex(),
             "resume_checked": self.resume_widget.is_checked(),
             "resume_path": self.resume_widget.get_resume_path()
@@ -613,20 +626,21 @@ class YOLOTrainer(QWidget):
             if not isinstance(s, dict):
                 logging.warning("Settings file corrupted. Resetting to empty config.")
                 s = {}
+
+            # --- PAGE 0 ---
             self.cache_checkbox.setChecked(s.get("cache", False))
             self.pinmemory_checkbox.setChecked(s.get("pin_memory", False))
             self.persistent_checkbox.setChecked(s.get("persistent_workers", False))
             self.prefetch_spinbox.setValue(s.get("prefetch_factor", 2))
+
+            # --- PAGE 1 ---
             if "last_model_type_index" in s:
                 self.model_type_combo.setCurrentIndex(s["last_model_type_index"])
-
             self.model_paths = s.get("model_paths", [])
             self.dataset_path = s.get("dataset_path")
             self.train_path = s.get("train_path")
             self.val_path = s.get("val_path")
-            # handle both list (legacy) and dict
             self.classes_widget.set_classes(s.get("classes", []))
-
             self.epochs_input.setValue(s.get("epochs", 300))
             self.imgsz_input.setCurrentText(str(s.get("imgsz", 640)))
             self.batch_input.setValue(s.get("batch", 16))
@@ -634,21 +648,24 @@ class YOLOTrainer(QWidget):
             self.workers_input.setValue(s.get("workers", 8))
             self.name_input.setText(s.get("name", "exp"))
 
+            # --- PAGE 2 ---
             self.lr0_input.setValue(s.get("lr0", 0.01))
             self.lrf_input.setValue(s.get("lrf", 0.01))
             self.momentum_input.setValue(s.get("momentum", 0.937))
             self.weight_decay_input.setValue(s.get("weight_decay", 0.0005))
             self.patience_input.setValue(s.get("patience", 5))
+            self.optimizer_input.setCurrentText(s.get("optimizer", "sgd"))
 
+            # --- PAGE 3 ---
             self.warmup_epochs_input.setValue(s.get("warmup_epochs", 3.0))
             self.warmup_momentum_input.setValue(s.get("warmup_momentum", 0.8))
             self.warmup_bias_lr_input.setValue(s.get("warmup_bias_lr", 0.1))
-
             self.box_input.setValue(s.get("box", 0.05))
             self.cls_input.setValue(s.get("cls", 0.5))
             self.dfl_input.setValue(s.get("dfl", 1.5))
             self.label_smoothing_input.setValue(s.get("label_smoothing", 0.0))
 
+            # --- PAGE 4 ---
             self.hsv_h_input.setValue(s.get("hsv_h", 0.015))
             self.hsv_s_input.setValue(s.get("hsv_s", 0.7))
             self.hsv_v_input.setValue(s.get("hsv_v", 0.4))
@@ -660,14 +677,15 @@ class YOLOTrainer(QWidget):
             self.mixup_input.setValue(s.get("mixup", 0.0))
             self.copy_paste_input.setValue(s.get("copy_paste", 0.0))
 
+            # --- PAGE 5 ---
             self.conf_input.setValue(s.get("conf", 0.25))
             self.iou_input.setValue(s.get("iou", 0.45))
             self.max_det_input.setValue(s.get("max_det", 300))
-
             self.depth_input.setValue(s.get("depth_multiple", 0.33))
             self.width_input.setValue(s.get("width_multiple", 0.50))
             self.anchors_input.setText(json.dumps(s.get("anchors", [])))
 
+            # --- PAGE 6 ---
             if self.model_paths:
                 self.model_label.setText("Models: " + ", ".join(os.path.basename(p) for p in self.model_paths))
             if self.dataset_path:
@@ -680,16 +698,13 @@ class YOLOTrainer(QWidget):
                 self.output_dir_bar.setText(self.output_dir)
                 self.output_dir_bar.setEnabled(bool(self.output_dir))
 
-            # Restore ResumeWidget state
-            if "resume_checked" in s:
-                self.resume_widget.set_checked(s.get("resume_checked", False))
-            if "resume_path" in s:
-                self.resume_widget.set_resume_path(s.get("resume_path", ""))
+            # Resume widget
+            self.resume_widget.set_checked(s.get("resume_checked", False))
+            self.resume_widget.set_resume_path(s.get("resume_path", ""))
 
             logging.info("Loaded settings.json")
         except Exception as e:
             logging.warning("Failed to load settings: %s", e)
-
         # Clean shutdown with log save
 
     @safe_slot
@@ -840,11 +855,41 @@ class YOLOTrainer(QWidget):
 
         self.training_processes = []
 
+        # --- Build a map of allowed YOLO versions in this output_dir (by scanning subfolders) ---
+        existing_versions = set()
+        for d in os.listdir(self.output_dir):
+            if d.startswith("output_yolo"):
+                existing_versions.add(d.replace("output_", ""))
+
+        # Check all selected models' versions
+        model_versions = [extract_yolo_model_version(p) for p in self.model_paths]
+        if existing_versions and not all(v in existing_versions for v in model_versions):
+            QMessageBox.critical(
+                self, "Error",
+                f"Output directory already has model runs for: {', '.join(existing_versions)}.\n"
+                f"Selected models: {', '.join(model_versions)}.\n"
+                "You can only add models of the same YOLO version/size to a given output directory."
+            )
+            return
+        
         # Step 6: Launch one process per model
         for idx, model_path in enumerate(self.model_paths, start=1):
-            out_dir = os.path.join(self.output_dir, f"output_model_{idx}")
+            model_version = extract_yolo_model_version(model_path)
+            is_yaml = self.model_type_combo.currentText().endswith("yaml")
+            model_name = os.path.splitext(os.path.basename(model_path))[0]
+
+            out_dir = os.path.join(self.output_dir, f"output_{model_version}")
             os.makedirs(out_dir, exist_ok=True)
-            logs_dir = os.path.join(out_dir, "logs")
+
+            # Always assign run_id before use
+            if model_version == model_name:
+                run_id = f"{datetime.now().strftime('%Y%m%d_%H%M%S_%f')}_{model_name}"
+            else:
+                run_id = f"{datetime.now().strftime('%Y%m%d_%H%M%S_%f')}_{model_version}_{model_name}"
+            run_dir = os.path.join(out_dir, run_id)
+            run_dir = os.path.join(out_dir, run_id)
+            os.makedirs(run_dir, exist_ok=True)
+            logs_dir = os.path.join(run_dir, "logs")
             os.makedirs(logs_dir, exist_ok=True)
 
             if n_gpus:
@@ -868,8 +913,8 @@ class YOLOTrainer(QWidget):
                 model_path_full = model_path
                 model_name = os.path.splitext(os.path.basename(model_path))[0]
 
-            run_id = datetime.now().strftime("%Y%m%d_%H%M%S_%f") + f"_{model_name}"
-            log_path = self.get_unique_log_path(logs_dir, base_name=f"train_{model_name}", extension=".log")
+            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+            log_path = os.path.join(logs_dir, f"train_{model_version}_{timestamp}_{model_name}.log")
 
             # Get padded names list with placeholder for missing class IDs
             class_entries = self.classes_widget.get_classes()
@@ -878,7 +923,7 @@ class YOLOTrainer(QWidget):
             for cls in class_entries:
                 names[cls["id"]] = cls["name"]
 
-            yaml_path = os.path.join(out_dir, "config.yaml")
+            yaml_path = os.path.join(run_dir, "config.yaml")
             class_entries = self.classes_widget.get_classes()
             max_id = max(cls["id"] for cls in class_entries)
             names = ["placeholder"] * (max_id + 1)
@@ -909,7 +954,7 @@ class YOLOTrainer(QWidget):
             cfg["resume"] = resume_enabled and bool(resume_path)
             cfg["resume_path"] = resume_path if resume_enabled else ""
             
-            cfg_path = os.path.join(out_dir, "train_config.json")
+            cfg_path = os.path.join(run_dir, "train_config.json")
             with open(cfg_path, "w") as f:
                 json.dump(cfg, f, indent=2)
 
@@ -999,10 +1044,8 @@ if __name__ == "__main__":
         if sys.platform.startswith("win"):
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("com.yourorg.yoloui")
 
-        # 1) Construct the QApplication first
         app = QApplication(sys.argv)
 
-        # 2) Then load your icon (now safe to create QPixmap)
         icon_path = resource_path(r"icon.ico")
         if not os.path.isfile(icon_path):
             logging.error("Icon file not found: %s", icon_path)
