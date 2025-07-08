@@ -2,7 +2,8 @@
 
 from importlib.metadata import distributions
 
-with open('requirements.txt', 'w') as f:
+# with open('requirements.txt', 'w') as f:
+with open('requirements_HARSAC.txt', 'w') as f:
     for dist in distributions():
         # dist.metadata["Name"] is the canonical project name,
         # fallback to dist.name if it’s missing
