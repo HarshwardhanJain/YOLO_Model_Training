@@ -5,7 +5,6 @@ def training_worker():
     try:
         import os, sys, json, logging, torch, traceback
         from datetime import datetime
-        from torch.utils.data import DataLoader
 
         print(f"[Worker] Arguments received: {sys.argv}", flush=True)
 
@@ -40,7 +39,17 @@ def training_worker():
             print(f"Failed to load JSON config: {e}", flush=True)
             sys.exit(1)
 
-        run_id = config.get("run_id", datetime.now().strftime("%Y%m%d_%H%M%S_%f"))
+        model_path = config.get("model_path", "")
+        model_file = os.path.basename(model_path).lower()
+        model_name, extension = os.path.splitext(model_file)
+
+        # Clean model_name in case of multiple dots (e.g., yolo12x.yaml)
+        model_name = model_name.replace(".", "_")
+
+        model_type = "yaml" if extension == ".yaml" else "pt"
+        date_today = datetime.now().strftime("%d_%m_%Y")
+        run_id = f"{model_name}_{model_type}_{date_today}"
+        
         output_dir = os.path.dirname(config_path)
 
         # Step 3: Setup logging (use per-run log_path and crash_log_path from config)
