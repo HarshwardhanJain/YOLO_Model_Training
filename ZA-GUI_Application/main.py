@@ -854,82 +854,49 @@ class YOLOTrainer(QWidget):
             script = os.path.abspath(sys.argv[0])
 
         self.training_processes = []
-
-        # --- Build a map of allowed YOLO versions in this output_dir (by scanning subfolders) ---
-        existing_versions = set()
-        for d in os.listdir(self.output_dir):
-            if d.startswith("output_yolo"):
-                existing_versions.add(d.replace("output_", ""))
-
-        # Check all selected models' versions
-        model_versions = [extract_yolo_model_version(p) for p in self.model_paths]
-        if existing_versions and not all(v in existing_versions for v in model_versions):
-            QMessageBox.critical(
-                self, "Error",
-                f"Output directory already has model runs for: {', '.join(existing_versions)}.\n"
-                f"Selected models: {', '.join(model_versions)}.\n"
-                "You can only add models of the same YOLO version/size to a given output directory."
-            )
-            return
         
         # Step 6: Launch one process per model
         for idx, model_path in enumerate(self.model_paths, start=1):
-            model_version = extract_yolo_model_version(model_path)
-            is_yaml = self.model_type_combo.currentText().endswith("yaml")
-            model_name = os.path.splitext(os.path.basename(model_path))[0]
-
-            out_dir = os.path.join(self.output_dir, f"output_{model_version}")
-            os.makedirs(out_dir, exist_ok=True)
-
-            # Always assign run_id before use
-            if model_version == model_name:
-                run_id = f"{datetime.now().strftime('%Y%m%d_%H%M%S_%f')}_{model_name}"
-            else:
-                run_id = f"{datetime.now().strftime('%Y%m%d_%H%M%S_%f')}_{model_version}_{model_name}"
-            run_dir = os.path.join(out_dir, run_id)
-            run_dir = os.path.join(out_dir, run_id)
-            os.makedirs(run_dir, exist_ok=True)
-            logs_dir = os.path.join(run_dir, "logs")
+            # --------- Per-run unique folder structure ---------
+            now = datetime.now()
+            today_str = now.strftime("%d_%m_%Y")
+            time_str = now.strftime("%H_%M_%S")
+            model_file = os.path.basename(model_path)
+            model_base, model_ext = os.path.splitext(model_file)
+            model_base = model_base.replace(".", "_")
+            model_type = "yaml" if model_ext == ".yaml" else "pt"
+            run_id = f"{model_base}_{model_type}_{today_str}_{time_str}"
+            run_folder = os.path.join(self.output_dir, run_id)
+            os.makedirs(run_folder, exist_ok=True)
+            logs_dir = os.path.join(run_folder, "logs")
             os.makedirs(logs_dir, exist_ok=True)
+            log_path = os.path.join(logs_dir, f"train_{run_id}.log")
 
             if n_gpus:
-                # Assign to GPU with max free VRAM (after current allocations)
                 best_gpu = max(shadow_vram_free, key=lambda k: shadow_vram_free[k])
                 assigned_gpu = best_gpu
-                # Reserve an estimated amount of VRAM for this job (tune as needed)
-                shadow_vram_free[best_gpu] -= 12000  # MB reserved per job, adjust as needed
+                shadow_vram_free[best_gpu] -= 12000
             else:
                 assigned_gpu = None
 
-            logging.info(f"Model {model_path} assigned to GPU {assigned_gpu} (estimated free after assign: {shadow_vram_free[assigned_gpu]} MB)")
+            logging.info(f"Model {model_path} assigned to GPU {assigned_gpu} (estimated free after assign: {shadow_vram_free.get(assigned_gpu, 'N/A')} MB)")
 
             is_yaml = self.model_type_combo.currentText().endswith("yaml")
             if is_yaml:
-                model_path_name = os.path.basename(model_path)
-                yaml_model_name = os.path.splitext(model_path_name)[0]
                 model_path_full = model_path
-                model_name = yaml_model_name
+                model_name = os.path.splitext(os.path.basename(model_path))[0]
             else:
                 model_path_full = model_path
                 model_name = os.path.splitext(os.path.basename(model_path))[0]
 
-            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-            log_path = os.path.join(logs_dir, f"train_{model_version}_{timestamp}_{model_name}.log")
-
-            # Get padded names list with placeholder for missing class IDs
+            # Prepare class names with padding for missing ids
             class_entries = self.classes_widget.get_classes()
             max_id = max(cls["id"] for cls in class_entries)
             names = ["placeholder"] * (max_id + 1)
             for cls in class_entries:
                 names[cls["id"]] = cls["name"]
 
-            yaml_path = os.path.join(run_dir, "config.yaml")
-            class_entries = self.classes_widget.get_classes()
-            max_id = max(cls["id"] for cls in class_entries)
-            names = ["placeholder"] * (max_id + 1)
-            for cls in class_entries:
-                names[cls["id"]] = cls["name"]
-
+            yaml_path = os.path.join(run_folder, "config.yaml")
             with open(yaml_path, "w") as f:
                 yaml.safe_dump({
                     "path": self.dataset_path,
@@ -946,30 +913,27 @@ class YOLOTrainer(QWidget):
                 "run_id": run_id,
                 "log_path": log_path,
                 "crash_log_path": os.path.join(logs_dir, "crash.log"),
-                "device": "cuda:0" if assigned_gpu is not None else "cpu",
+                "device": f"cuda:{assigned_gpu}" if assigned_gpu is not None else "cpu",
                 "model_name": model_name,
-                "classes": self.classes_widget.get_classes()
+                "classes": class_entries,
             })
-            
             cfg["resume"] = resume_enabled and bool(resume_path)
             cfg["resume_path"] = resume_path if resume_enabled else ""
-            
-            cfg_path = os.path.join(run_dir, "train_config.json")
+
+            cfg_path = os.path.join(run_folder, "train_config.json")
             with open(cfg_path, "w") as f:
                 json.dump(cfg, f, indent=2)
 
             env = os.environ.copy()
-            env["YOLO_CACHE_DIR"] = os.path.join(out_dir, "cache")
+            env["YOLO_CACHE_DIR"] = os.path.join(run_folder, "cache")
             if assigned_gpu is not None and n_gpus > 0:
                 env["CUDA_VISIBLE_DEVICES"] = str(assigned_gpu)
-                # Do NOT set PYTORCH_CUDA_ALLOC_CONF with device_fraction (causes error in PyTorch >= 2.x)
                 env.pop("PYTORCH_CUDA_ALLOC_CONF", None)
             else:
                 env["CUDA_VISIBLE_DEVICES"] = ""
                 env.pop("PYTORCH_CUDA_ALLOC_CONF", None)
                 os.environ.pop("PYTORCH_CUDA_ALLOC_CONF", None)
 
-            # Step 9: Launch subprocess in new CMD window
             cmd = (
                 f'start cmd.exe /k "\"{sys.executable}\" -u \"{script}\" --train \"{cfg_path}\" '
                 '& echo. & echo Training finished. Press Q to close. & choice /c Q /n"'
@@ -989,9 +953,7 @@ class YOLOTrainer(QWidget):
             except Exception as e:
                 logging.error("Failed to launch process for model %s: %s", model_path, e)
 
-            time.sleep(random.uniform(0.8, 1.5))  # Stagger process launch
-
-        logging.info("All training jobs launched.")
+            time.sleep(random.uniform(0.8, 1.5))
 
     def clean_cache(self):
         cache_dirs = []
