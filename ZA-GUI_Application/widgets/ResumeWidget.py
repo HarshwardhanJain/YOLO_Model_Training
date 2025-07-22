@@ -10,13 +10,13 @@ class ResumeWidget(QWidget):
         hlayout.setContentsMargins(0, 0, 0, 0)
         hlayout.setSpacing(6)
 
-        self.checkbox = QCheckBox("Resume Training from checkpoint")
+        self.checkbox = QCheckBox("Resume from last.pt checkpoint")
         self.checkbox.stateChanged.connect(self._on_checkbox)
         hlayout.addWidget(self.checkbox)
 
         self.path_input = QLineEdit()
         self.path_input.setReadOnly(True)
-        self.path_input.setPlaceholderText("No checkpoint folder selected")
+        self.path_input.setPlaceholderText("No checkpoint (.pt) selected")
         self.path_input.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.path_input.setEnabled(False)
         self.path_input.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
@@ -33,7 +33,7 @@ class ResumeWidget(QWidget):
         self.browse_btn.setEnabled(enabled)
 
     def browse(self):
-        path = QFileDialog.getExistingDirectory(self, "Select YOLO Checkpoint Directory")
+        path, _ = QFileDialog.getOpenFileName(self, "Select YOLO Checkpoint (.pt)", "", "YOLO Checkpoint (*.pt)")
         if path:
             self.path_input.setText(path)
 
@@ -50,6 +50,6 @@ class ResumeWidget(QWidget):
     def set_resume_path(self, path):
         self.path_input.setText(path or "")
 
-    def reset(self, output_dir=""):
+    def reset(self):
         self.set_checked(False)
         self.set_resume_path("")

@@ -104,8 +104,8 @@ def training_worker():
                 f.write(traceback.format_exc())
             sys.exit(1)
 
-        project = os.path.join(os.path.dirname(config["yaml_path"]), "runs")
-        name = run_id
+        project = os.path.dirname(config["yaml_path"])
+        name = "default"
 
         # Step 6: Split settings into Training vs DataLoader
         dataloader_args = {
@@ -142,15 +142,26 @@ def training_worker():
             print(f"[DEBUG] model.train() will use data file: {config['yaml_path']}")
             print(f"[DEBUG] File exists? {os.path.isfile(config['yaml_path'])}")
             optimizer_choice = config.get("optimizer", "sgd")
-            model.train(
-                data=os.path.abspath(config["yaml_path"]),
-                project=project,
-                exist_ok=True,
-                optimizer=optimizer_choice,
-                name=name,
-                resume=resume_path if resume and resume_path else False,
-                **{k: v for k, v in yolo_params.items() if k != "name"}
-            )
+            if config.get("resume", False):
+                logging.info("Resuming training: resume=True, model=%s", config["model_path"])
+                model.train(
+                    data=os.path.abspath(config["yaml_path"]),
+                    project=project,
+                    name=name,
+                    exist_ok=True,
+                    optimizer=optimizer_choice,
+                    resume=True,
+                    **{k: v for k, v in yolo_params.items() if k != "name"}
+                )
+            else:
+                model.train(
+                    data=os.path.abspath(config["yaml_path"]),
+                    project=project,
+                    name=name,
+                    exist_ok=True,
+                    optimizer=optimizer_choice,
+                    **{k: v for k, v in yolo_params.items() if k != "name"}
+                )
         except Exception:
             logging.error("Training failed:\n%s", traceback.format_exc())
             with open(crash_log_path, "a", encoding="utf-8") as f:

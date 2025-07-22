@@ -547,7 +547,8 @@ class YOLOTrainer(QWidget):
             "persistent_workers": self.persistent_checkbox.isChecked(),
             "prefetch_factor": self.prefetch_spinbox.value(),
             # Page 1
-            "scratch_mode": self.model_type_combo.currentText().endswith("yaml"),
+            # scratch_mode is True if "From Scratch (.yaml)" is selected in model type dropdown
+            "scratch_mode": self.model_type_combo.currentIndex() == 1,
             "model_paths": self.model_paths,
             "dataset_path": self.dataset_path,
             "train_path": self.train_path,
@@ -843,6 +844,10 @@ class YOLOTrainer(QWidget):
         resume_enabled = self.resume_widget.is_checked()
         resume_path = self.resume_widget.get_resume_path()
 
+        if resume_enabled and not resume_path:
+            QMessageBox.critical(self, "Error", "Resume is checked but no resume path is selected! Please click Browse and select the previous checkpoint file.")
+            return
+
         device_str = self.device_input.currentText()
 
         # Step 5: Get current script path
@@ -854,24 +859,10 @@ class YOLOTrainer(QWidget):
             script = os.path.abspath(sys.argv[0])
 
         self.training_processes = []
-        
+
         # Step 6: Launch one process per model
         for idx, model_path in enumerate(self.model_paths, start=1):
-            # --------- Per-run unique folder structure ---------
-            now = datetime.now()
-            today_str = now.strftime("%d_%m_%Y")
-            time_str = now.strftime("%H_%M_%S")
-            model_file = os.path.basename(model_path)
-            model_base, model_ext = os.path.splitext(model_file)
-            model_base = model_base.replace(".", "_")
-            model_type = "yaml" if model_ext == ".yaml" else "pt"
-            run_id = f"{model_base}_{model_type}_{today_str}_{time_str}"
-            run_folder = os.path.join(self.output_dir, run_id)
-            os.makedirs(run_folder, exist_ok=True)
-            logs_dir = os.path.join(run_folder, "logs")
-            os.makedirs(logs_dir, exist_ok=True)
-            log_path = os.path.join(logs_dir, f"train_{run_id}.log")
-
+            # --- Assign GPU here ---
             if n_gpus:
                 best_gpu = max(shadow_vram_free, key=lambda k: shadow_vram_free[k])
                 assigned_gpu = best_gpu
@@ -879,51 +870,95 @@ class YOLOTrainer(QWidget):
             else:
                 assigned_gpu = None
 
-            logging.info(f"Model {model_path} assigned to GPU {assigned_gpu} (estimated free after assign: {shadow_vram_free.get(assigned_gpu, 'N/A')} MB)")
+            if resume_enabled:
+                # Resume training with selected resume_path checkpoint file
+                run_folder = os.path.dirname(resume_path)
+                yaml_path = os.path.join(run_folder, "config.yaml")
+                logs_dir = os.path.join(run_folder, "logs")
+                os.makedirs(logs_dir, exist_ok=True)
+                log_path = os.path.join(logs_dir, "train.log")
 
-            is_yaml = self.model_type_combo.currentText().endswith("yaml")
-            if is_yaml:
-                model_path_full = model_path
-                model_name = os.path.splitext(os.path.basename(model_path))[0]
+                # Update train_config.json for resume
+                cfg_path = os.path.join(run_folder, "train_config.json")
+                if not os.path.isfile(cfg_path):
+                    # If no train_config.json, create a minimal one for resuming
+                    cfg = base_settings.copy()
+                    cfg.update({
+                        "model_path": model_path,
+                        "yaml_path": yaml_path,
+                        "log_path": log_path,
+                        "crash_log_path": os.path.join(logs_dir, "crash.log"),
+                        "device": f"cuda:{assigned_gpu}" if assigned_gpu is not None else "cpu",
+                        "resume": True,
+                        "resume_checked": True,
+                        "resume_path": resume_path,
+                    })
+                    with open(cfg_path, "w") as f:
+                        json.dump(cfg, f, indent=2)
+                else:
+                    with open(cfg_path, "r") as f:
+                        cfg = json.load(f)
+                    cfg.update({
+                        "resume": True,
+                        "resume_checked": True,
+                        "resume_path": resume_path,
+                        "device": f"cuda:{assigned_gpu}" if assigned_gpu is not None else "cpu",
+                    })
+                    with open(cfg_path, "w") as f:
+                        json.dump(cfg, f, indent=2)
+
             else:
-                model_path_full = model_path
-                model_name = os.path.splitext(os.path.basename(model_path))[0]
+                # NEW RUN: Create a new folder, yaml, config etc.
+                now = datetime.now()
+                today_str = now.strftime("%d_%m_%Y")
+                time_str = now.strftime("%H_%M_%S")
+                model_file = os.path.basename(model_path)
+                model_base, model_ext = os.path.splitext(model_file)
+                model_base = model_base.replace(".", "_")
+                model_type = "yaml" if model_ext == ".yaml" else "pt"
+                run_id = f"{model_base}_{model_type}_{today_str}_{time_str}"
+                run_folder = os.path.join(self.output_dir, run_id)
+                os.makedirs(run_folder, exist_ok=True)
+                logs_dir = os.path.join(run_folder, "logs")
+                os.makedirs(logs_dir, exist_ok=True)
+                log_path = os.path.join(logs_dir, f"train_{run_id}.log")
 
-            # Prepare class names with padding for missing ids
-            class_entries = self.classes_widget.get_classes()
-            max_id = max(cls["id"] for cls in class_entries)
-            names = ["placeholder"] * (max_id + 1)
-            for cls in class_entries:
-                names[cls["id"]] = cls["name"]
+                # Prepare class names (auto pad for missing class ids)
+                class_entries = self.classes_widget.get_classes()
+                max_id = max(cls["id"] for cls in class_entries)
+                names = ["placeholder"] * (max_id + 1)
+                for cls in class_entries:
+                    names[cls["id"]] = cls["name"]
 
-            yaml_path = os.path.join(run_folder, "config.yaml")
-            with open(yaml_path, "w") as f:
-                yaml.safe_dump({
-                    "path": self.dataset_path,
-                    "train": self.train_path,
-                    "val": self.val_path,
-                    "names": names,
-                    "nc": len(names)
-                }, f)
+                yaml_path = os.path.join(run_folder, "config.yaml")
+                with open(yaml_path, "w") as f:
+                    yaml.safe_dump({
+                        "path": self.dataset_path,
+                        "train": self.train_path,
+                        "val": self.val_path,
+                        "names": names,
+                        "nc": len(names)
+                    }, f)
 
-            cfg = base_settings.copy()
-            cfg.update({
-                "model_path": model_path_full,
-                "yaml_path": yaml_path,
-                "run_id": run_id,
-                "log_path": log_path,
-                "crash_log_path": os.path.join(logs_dir, "crash.log"),
-                "device": f"cuda:{assigned_gpu}" if assigned_gpu is not None else "cpu",
-                "model_name": model_name,
-                "classes": class_entries,
-            })
-            cfg["resume"] = resume_enabled and bool(resume_path)
-            cfg["resume_path"] = resume_path if resume_enabled else ""
+                cfg = base_settings.copy()
+                cfg.update({
+                    "model_path": model_path,
+                    "yaml_path": yaml_path,
+                    "run_id": run_id,
+                    "log_path": log_path,
+                    "crash_log_path": os.path.join(logs_dir, "crash.log"),
+                    "device": f"cuda:{assigned_gpu}" if assigned_gpu is not None else "cpu",
+                    "model_name": model_base,
+                    "classes": class_entries,
+                    "resume": False,
+                    "resume_checked": False,
+                    "resume_path": "",
+                })
+                cfg_path = os.path.join(run_folder, "train_config.json")
+                with open(cfg_path, "w") as f:
+                    json.dump(cfg, f, indent=2)
 
-            cfg_path = os.path.join(run_folder, "train_config.json")
-            with open(cfg_path, "w") as f:
-                json.dump(cfg, f, indent=2)
-
+            # Set up environment
             env = os.environ.copy()
             env["YOLO_CACHE_DIR"] = os.path.join(run_folder, "cache")
             if assigned_gpu is not None and n_gpus > 0:
@@ -934,6 +969,7 @@ class YOLOTrainer(QWidget):
                 env.pop("PYTORCH_CUDA_ALLOC_CONF", None)
                 os.environ.pop("PYTORCH_CUDA_ALLOC_CONF", None)
 
+            # Prepare command
             cmd = (
                 f'start cmd.exe /k "\"{sys.executable}\" -u \"{script}\" --train \"{cfg_path}\" '
                 '& echo. & echo Training finished. Press Q to close. & choice /c Q /n"'
@@ -949,7 +985,7 @@ class YOLOTrainer(QWidget):
                 )
                 logging.info("Process started with PID %s", p.pid)
                 self.training_processes.append(p)
-                logging.info("Started training process: %s [device %s]", run_id, device_str)
+                logging.info("Started training process: %s [device %s]", run_folder, device_str)
             except Exception as e:
                 logging.error("Failed to launch process for model %s: %s", model_path, e)
 
