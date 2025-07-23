@@ -1,6 +1,6 @@
 outs:
-- md5: 197bede328c6390ea84ab385638c7dc2.dir
-  size: 294289206
-  nfiles: 2002
+- md5: 9e1477c9f3eec2e0624cfdae482d6cce.dir
+  size: 294010410
+  nfiles: 2000
   hash: md5
   path: W1-Smaller-Dataset
