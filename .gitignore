@@ -10,10 +10,16 @@ dist/
 
 yolo11n.pt
 
-RDD2022/
-runs/
+# Large datasets (managed by DVC)
 W1-Smaller-Dataset/
 W2-Smaller-Dataset/
+New_Split_Augmented/
+
+# DVC - Keep .dvc files in Git, but ignore actual data cache
+/dvc_cache/
+
+# Training outputs
+runs/
 
 Z1-Main-Output-Folder/output_model_1/runs/
 Z1-Main-Output-Folder/output_model_2/runs/
@@ -42,3 +48,6 @@ ZC-Image_Prediction_Module/videos/Predicted_New
 ZC-Image_Prediction_Module/images/Predicted_New
 
 test_folder/
+/W1-Smaller-Dataset
+/W2-Smaller-Dataset
+/New_Split_Augmented
