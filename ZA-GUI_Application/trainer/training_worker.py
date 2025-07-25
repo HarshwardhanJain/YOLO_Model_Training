@@ -97,6 +97,22 @@ def training_worker():
         try:
             from ultralytics import YOLO
             model = YOLO(config["model_path"])
+
+            # DataParallel fallback
+            if config.get("use_dataparallel", False):
+                if torch.cuda.is_available() and torch.cuda.device_count() > 1:
+                    model.model = torch.nn.DataParallel(model.model)
+                    logging.info("Using DataParallel for multi-GPU training on %d GPUs", torch.cuda.device_count())
+                else:
+                    logging.warning("Requested DataParallel but insufficient GPUs. Proceeding without DataParallel.")
+
+        except Exception as e:
+            logging.error("Failed to load YOLO model: %s", e)
+            with open(crash_log_path, "a", encoding="utf-8") as f:
+                f.write("[MODEL LOAD ERROR]\n")
+                f.write(traceback.format_exc())
+            sys.exit(1)
+
         except Exception as e:
             logging.error("Failed to load YOLO model: %s", e)
             with open(crash_log_path, "a", encoding="utf-8") as f:

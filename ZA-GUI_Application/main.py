@@ -24,6 +24,8 @@ from utils.process_utils import kill_process_tree, resource_path, safe_slot
 from trainer.training_worker import training_worker
 import shutil
 import re
+import platform
+import torch
 
 def extract_yolo_model_version(model_path):
     base = os.path.basename(model_path)
@@ -238,7 +240,13 @@ class YOLOTrainer(QWidget):
         self.epochs_input = self.create_spinbox("Epochs (epochs):", 1, 999, 300, l)
         self.imgsz_input = self.create_combobox("Image Size (imgsz):", ["512", "608", "640", "672", "704", "736", "768", "800"], 2, l)
         self.batch_input = self.create_spinbox("Batch Size (batch):", 1, 999, 16, l)
-        self.device_input = self.create_combobox("Device (device):", ["cuda", "cpu"], 0, l)
+
+        self.device_input = self.create_combobox("Device (device):", self.get_device_list(), 1 if torch.cuda.is_available() else 0, l)
+
+        self.refresh_devices_btn = QPushButton("Refresh Devices")
+        self.refresh_devices_btn.clicked.connect(self.refresh_devices)
+        l.addWidget(self.refresh_devices_btn)
+
         self.workers_input = self.create_spinbox("Workers (workers):", 1, 999, 8, l)
         hname = QHBoxLayout(); hname.addWidget(QLabel("Experiment Name (name):"))
         self.name_input = QLineEdit("exp"); hname.addWidget(self.name_input); l.addLayout(hname)
@@ -266,6 +274,10 @@ class YOLOTrainer(QWidget):
         self.momentum_input = self.create_doublespinbox("Momentum (momentum):", 0.0, 1.0, 0.937, l)
         self.weight_decay_input = self.create_doublespinbox("Weight Decay (weight_decay):", 0.0, 1.0, 0.0005, l)
         self.patience_input = self.create_spinbox("Patience (patience):", 1, 100, 5, l)
+        self.cos_lr_checkbox = QCheckBox("Enable Cosine LR Schedule (cos_lr)")
+        self.ema_checkbox = QCheckBox("Enable Exponential Moving Average (ema)")
+        l.addWidget(self.cos_lr_checkbox)
+        l.addWidget(self.ema_checkbox)
         nav = QHBoxLayout()
         b = QPushButton("Prev"); b.clicked.connect(lambda: self.go_to_page(1)); nav.addWidget(b)
         nav.addStretch()
@@ -362,6 +374,19 @@ class YOLOTrainer(QWidget):
         resume_h.addStretch()
         l.addLayout(resume_h)
 
+        self.use_all_gpus_checkbox = QCheckBox(
+            "Use ALL available GPUs (Distributed/DP: DDP on Linux, DataParallel on Windows)"
+        )
+        self.gpu_mode_label = QLabel(
+            "(Linux: DDP [fast, true multi-process]. Windows: DataParallel [slower, works].)", alignment=Qt.AlignmentFlag.AlignCenter
+        )
+        l.addWidget(self.use_all_gpus_checkbox)
+        l.addWidget(self.gpu_mode_label)
+
+        self.use_all_gpus_checkbox.stateChanged.connect(self.update_gpu_mode_label)
+        self.device_input.currentTextChanged.connect(self.update_gpu_mode_label)
+        self.update_gpu_mode_label()
+
         b = QPushButton("Start Training")
         b.clicked.connect(self._log_action(self.start_training, "Start Training"))
         l.addWidget(b)
@@ -409,6 +434,8 @@ class YOLOTrainer(QWidget):
             "weight_decay": self.weight_decay_input,
             "patience": self.patience_input,
             "optimizer": self.optimizer_input,
+            "cos_lr": self.cos_lr_checkbox,
+            "ema": self.ema_checkbox,
             "warmup_epochs": self.warmup_epochs_input,
             "warmup_momentum": self.warmup_momentum_input,
             "warmup_bias_lr": self.warmup_bias_lr_input,
@@ -567,6 +594,8 @@ class YOLOTrainer(QWidget):
             "weight_decay": self.weight_decay_input.value(),
             "patience": self.patience_input.value(),
             "optimizer": self.optimizer_input.currentText(),
+            "cos_lr": self.cos_lr_checkbox.isChecked(),
+            "ema": self.ema_checkbox.isChecked(),
             # Page 3
             "warmup_epochs": self.warmup_epochs_input.value(),
             "warmup_momentum": self.warmup_momentum_input.value(),
@@ -656,6 +685,8 @@ class YOLOTrainer(QWidget):
             self.weight_decay_input.setValue(s.get("weight_decay", 0.0005))
             self.patience_input.setValue(s.get("patience", 5))
             self.optimizer_input.setCurrentText(s.get("optimizer", "sgd"))
+            self.cos_lr_checkbox.setChecked(s.get("cos_lr", False))
+            self.ema_checkbox.setChecked(s.get("ema", False))
 
             # --- PAGE 3 ---
             self.warmup_epochs_input.setValue(s.get("warmup_epochs", 3.0))
@@ -772,6 +803,37 @@ class YOLOTrainer(QWidget):
             if not os.path.exists(path):
                 return path
             i += 1
+    
+    def get_device_list(self):
+        import torch
+        n_gpus = torch.cuda.device_count()
+        device_list = ["cpu"]
+        if n_gpus > 0:
+            device_list += [f"cuda:{i}" for i in range(n_gpus)]
+        return device_list
+    
+    def refresh_devices(self):
+        devices = self.get_device_list()
+        current = self.device_input.currentText()
+        self.device_input.clear()
+        self.device_input.addItems(devices)
+        if current in devices:
+            self.device_input.setCurrentText(current)
+        else:
+            self.device_input.setCurrentIndex(0)
+        logging.info("Device list refreshed: %s", devices)
+
+    def update_gpu_mode_label(self):
+        use_all_gpus = self.use_all_gpus_checkbox.isChecked()
+        num_gpus = torch.cuda.device_count()
+        os_is_windows = platform.system().lower().startswith("win")
+        if use_all_gpus and num_gpus > 1:
+            if os_is_windows:
+                self.gpu_mode_label.setText("Multi-GPU: DataParallel (Windows only, slower)")
+            else:
+                self.gpu_mode_label.setText("Multi-GPU: DDP (Linux recommended, fastest)")
+        else:
+            self.gpu_mode_label.setText("Multi-GPU: OFF (Single GPU or CPU mode)")
 
     @safe_slot
     def start_training(self):
@@ -795,43 +857,7 @@ class YOLOTrainer(QWidget):
             return
 
         # Step 2: Detect available GPUs robustly (works on any machine)
-        def get_gpu_count():
-            n_gpus = torch.cuda.device_count()
-            if n_gpus <= 0:
-                try:
-                    out = subprocess.check_output(
-                        ["nvidia-smi", "--query-gpu=index", "--format=csv,noheader"],
-                        stderr=subprocess.DEVNULL
-                    ).decode().splitlines()
-                    n_gpus = max(n_gpus, len(out))
-                except Exception:
-                    n_gpus = 0
-            return n_gpus
-
-        n_gpus = get_gpu_count()
-        gpu_ids = list(range(n_gpus))
-
-        # --- Smart VRAM-aware GPU assignment --- #
-        import re
-        def get_gpu_vram_status():
-            """Returns a list of tuples: (gpu_index, free_MB, total_MB)"""
-            import subprocess
-            try:
-                result = subprocess.check_output(
-                    ['nvidia-smi', '--query-gpu=memory.free,memory.total', '--format=csv,noheader,nounits'],
-                    encoding='utf-8'
-                )
-                status = []
-                for idx, line in enumerate(result.strip().split('\n')):
-                    free, total = map(int, re.findall(r'\d+', line))
-                    status.append((idx, free, total))
-                return status
-            except Exception:
-                n_gpus = torch.cuda.device_count()
-                return [(i, 0, 0) for i in range(n_gpus)]
-
-        gpu_status = get_gpu_vram_status()  # [(gpu_idx, free_MB, total_MB), ...]
-        shadow_vram_free = {idx: free for idx, free, total in gpu_status}
+        device_str = self.device_input.currentText()
 
         # Step 3: Save current GUI settings
         self._save_settings()
@@ -862,14 +888,7 @@ class YOLOTrainer(QWidget):
 
         # Step 6: Launch one process per model
         for idx, model_path in enumerate(self.model_paths, start=1):
-            # --- Assign GPU here ---
-            if n_gpus:
-                best_gpu = max(shadow_vram_free, key=lambda k: shadow_vram_free[k])
-                assigned_gpu = best_gpu
-                shadow_vram_free[best_gpu] -= 12000
-            else:
-                assigned_gpu = None
-
+            ddp_mode = False
             if resume_enabled:
                 # Resume training with selected resume_path checkpoint file
                 run_folder = os.path.dirname(resume_path)
@@ -888,11 +907,31 @@ class YOLOTrainer(QWidget):
                         "yaml_path": yaml_path,
                         "log_path": log_path,
                         "crash_log_path": os.path.join(logs_dir, "crash.log"),
-                        "device": f"cuda:{assigned_gpu}" if assigned_gpu is not None else "cpu",
+                        "device": device_str,
                         "resume": True,
                         "resume_checked": True,
                         "resume_path": resume_path,
                     })
+
+                    use_all_gpus = self.use_all_gpus_checkbox.isChecked()
+                    num_gpus = torch.cuda.device_count()
+                    os_is_windows = platform.system().lower().startswith("win")
+                    if use_all_gpus and num_gpus > 1:
+                        if os_is_windows:
+                            cfg["use_dataparallel"] = True
+                            ddp_mode = False
+                            QMessageBox.warning(
+                                self,
+                                "Multi-GPU: DataParallel",
+                                "Distributed (DDP) training is not supported on Windows. Training will use DataParallel instead (slower but works)."
+                            )
+                        else:
+                            cfg["use_dataparallel"] = False
+                            ddp_mode = True
+                    else:
+                        cfg["use_dataparallel"] = False
+                        ddp_mode = False
+                    
                     with open(cfg_path, "w") as f:
                         json.dump(cfg, f, indent=2)
                 else:
@@ -902,8 +941,28 @@ class YOLOTrainer(QWidget):
                         "resume": True,
                         "resume_checked": True,
                         "resume_path": resume_path,
-                        "device": f"cuda:{assigned_gpu}" if assigned_gpu is not None else "cpu",
+                        "device": device_str,
                     })
+                    
+                    use_all_gpus = self.use_all_gpus_checkbox.isChecked()
+                    num_gpus = torch.cuda.device_count()
+                    os_is_windows = platform.system().lower().startswith("win")
+                    if use_all_gpus and num_gpus > 1:
+                        if os_is_windows:
+                            cfg["use_dataparallel"] = True
+                            ddp_mode = False
+                            QMessageBox.warning(
+                                self,
+                                "Multi-GPU: DataParallel",
+                                "Distributed (DDP) training is not supported on Windows. Training will use DataParallel instead (slower but works)."
+                            )
+                        else:
+                            cfg["use_dataparallel"] = False
+                            ddp_mode = True
+                    else:
+                        cfg["use_dataparallel"] = False
+                        ddp_mode = False
+
                     with open(cfg_path, "w") as f:
                         json.dump(cfg, f, indent=2)
 
@@ -947,13 +1006,30 @@ class YOLOTrainer(QWidget):
                     "run_id": run_id,
                     "log_path": log_path,
                     "crash_log_path": os.path.join(logs_dir, "crash.log"),
-                    "device": f"cuda:{assigned_gpu}" if assigned_gpu is not None else "cpu",
+                    "device": device_str,
                     "model_name": model_base,
                     "classes": class_entries,
                     "resume": False,
                     "resume_checked": False,
                     "resume_path": "",
                 })
+
+                # === AUTO-FALLBACK FOR WINDOWS DDP ===
+                use_all_gpus = self.use_all_gpus_checkbox.isChecked()
+                is_windows = sys.platform.startswith("win")
+                multi_gpu = torch.cuda.device_count() > 1
+                if use_all_gpus and is_windows and multi_gpu:
+                    cfg["use_dataparallel"] = True
+                    # Show a warning
+                    QMessageBox.warning(
+                        self,
+                        "Fallback to DataParallel",
+                        "Distributed (DDP) training is not supported on Windows. "
+                        "Training will use DataParallel instead."
+                    )
+                else:
+                    cfg["use_dataparallel"] = False
+
                 cfg_path = os.path.join(run_folder, "train_config.json")
                 with open(cfg_path, "w") as f:
                     json.dump(cfg, f, indent=2)
@@ -961,19 +1037,22 @@ class YOLOTrainer(QWidget):
             # Set up environment
             env = os.environ.copy()
             env["YOLO_CACHE_DIR"] = os.path.join(run_folder, "cache")
-            if assigned_gpu is not None and n_gpus > 0:
-                env["CUDA_VISIBLE_DEVICES"] = str(assigned_gpu)
-                env.pop("PYTORCH_CUDA_ALLOC_CONF", None)
-            else:
-                env["CUDA_VISIBLE_DEVICES"] = ""
-                env.pop("PYTORCH_CUDA_ALLOC_CONF", None)
-                os.environ.pop("PYTORCH_CUDA_ALLOC_CONF", None)
 
-            # Prepare command
-            cmd = (
-                f'start cmd.exe /k "\"{sys.executable}\" -u \"{script}\" --train \"{cfg_path}\" '
-                '& echo. & echo Training finished. Press Q to close. & choice /c Q /n"'
-            )
+            if ddp_mode:
+                cmd = (
+                    f'start cmd.exe /k "torchrun --nproc_per_node={num_gpus} \"{script}\" --train \"{cfg_path}\" '
+                    '& echo. & echo Training finished. Press Q to close. & choice /c Q /n"'
+                )
+                env["CUDA_VISIBLE_DEVICES"] = ",".join(str(i) for i in range(num_gpus))
+            else:
+                if device_str.startswith("cuda:"):
+                    env["CUDA_VISIBLE_DEVICES"] = device_str.split(":")[1]
+                else:
+                    env["CUDA_VISIBLE_DEVICES"] = ""
+                cmd = (
+                    f'start cmd.exe /k "\"{sys.executable}\" -u \"{script}\" --train \"{cfg_path}\" '
+                    '& echo. & echo Training finished. Press Q to close. & choice /c Q /n"'
+                )
 
             logging.info("Launching subprocess: %s", cmd)
             try:

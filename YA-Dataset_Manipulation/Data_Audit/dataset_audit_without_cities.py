@@ -67,14 +67,14 @@ def audit_yolo_flat(images_dir, labels_dir, split_name):
 
 
 # Example usage:
-train_images = r"D:\Seminar Research - Sem 6th\YOLO-Quick-Setup\New_Split_Augmented\images\train"
-train_labels = r"D:\Seminar Research - Sem 6th\YOLO-Quick-Setup\New_Split_Augmented\labels\train"
+train_images = r"E:\YOLO-Quick-Setup\New-April-21-25-Installer\Main_Split_Augmented\Main_Split_Augmented\images\train"
+train_labels = r"E:\YOLO-Quick-Setup\New-April-21-25-Installer\Main_Split_Augmented\Main_Split_Augmented\labels\train"
 # train_images = r"D:\Seminar Research - Sem 6th\YOLO-Quick-Setup\New_Split_Dataset\images\train"
 # train_labels = r"D:\Seminar Research - Sem 6th\YOLO-Quick-Setup\New_Split_Dataset\labels\train"
 audit_yolo_flat(train_images, train_labels, "train")
 
-val_images = r"D:\Seminar Research - Sem 6th\YOLO-Quick-Setup\New_Split_Augmented\images\val"
-val_labels = r"D:\Seminar Research - Sem 6th\YOLO-Quick-Setup\New_Split_Augmented\labels\val"
+val_images = r"E:\YOLO-Quick-Setup\New-April-21-25-Installer\Main_Split_Augmented\Main_Split_Augmented\images\val"
+val_labels = r"E:\YOLO-Quick-Setup\New-April-21-25-Installer\Main_Split_Augmented\Main_Split_Augmented\labels\val"
 # val_images = r"D:\Seminar Research - Sem 6th\YOLO-Quick-Setup\New_Split_Dataset\images\val"
 # val_labels = r"D:\Seminar Research - Sem 6th\YOLO-Quick-Setup\New_Split_Dataset\labels\val"
 audit_yolo_flat(val_images, val_labels, "val")
