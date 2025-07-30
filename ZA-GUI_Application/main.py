@@ -13,7 +13,7 @@ from datetime import datetime
 from PyQt6.QtWidgets import (
     QApplication, QWidget, QVBoxLayout, QLabel, QPushButton,
     QFileDialog, QSpinBox, QDoubleSpinBox, QComboBox, QLineEdit,
-    QStackedWidget, QHBoxLayout, QMessageBox, QCheckBox, QFrame, QSizePolicy
+    QStackedWidget, QHBoxLayout, QMessageBox, QCheckBox, QSizePolicy
 )
 from PyQt6.QtGui import QIcon, QCloseEvent
 from PyQt6.QtCore import Qt, QSettings
@@ -26,6 +26,13 @@ import shutil
 import re
 import platform
 import torch
+
+def selectable_label(*args, **kwargs):
+    label = QLabel(*args, **kwargs)
+    label.setTextInteractionFlags(
+        Qt.TextInteractionFlag.TextSelectableByMouse | Qt.TextInteractionFlag.TextSelectableByKeyboard
+    )
+    return label
 
 def extract_yolo_model_version(model_path):
     base = os.path.basename(model_path)
@@ -128,17 +135,17 @@ class YOLOTrainer(QWidget):
 
     # Helper widgets
     def create_spinbox(self, label, mn, mx, val, parent):
-        h = QHBoxLayout(); h.addWidget(QLabel(label))
+        h = QHBoxLayout(); h.addWidget(selectable_label(label))
         sb = QSpinBox(); sb.setRange(mn, mx); sb.setValue(val); h.addWidget(sb)
         parent.addLayout(h); return sb
 
     def create_doublespinbox(self, label, mn, mx, val, parent):
-        h = QHBoxLayout(); h.addWidget(QLabel(label))
+        h = QHBoxLayout(); h.addWidget(selectable_label(label))
         ds = QDoubleSpinBox(); ds.setDecimals(6); ds.setRange(mn, mx); ds.setValue(val)
         h.addWidget(ds); parent.addLayout(h); return ds
 
     def create_combobox(self, label, opts, idx, parent):
-        h = QHBoxLayout(); h.addWidget(QLabel(label))
+        h = QHBoxLayout(); h.addWidget(selectable_label(label))
         cb = QComboBox(); cb.addItems(opts); cb.setCurrentIndex(idx); h.addWidget(cb)
         parent.addLayout(h); return cb
 
@@ -159,13 +166,21 @@ class YOLOTrainer(QWidget):
         logging.debug("Navigate: %d -> %d", prev, idx)
         self.stack.setCurrentIndex(idx)
 
+    def create_header(self, text):
+        header = selectable_label(text, alignment=Qt.AlignmentFlag.AlignCenter)
+        font = header.font()
+        font.setPointSize(20)
+        font.setBold(True)
+        header.setFont(font)
+        return header
+
     def _init_page_zero(self):
         p = QWidget()
         l = QVBoxLayout()
         l.setSpacing(6)  # Reduce general vertical spacing
         l.setContentsMargins(12, 8, 12, 8)  # Tighter margins
 
-        header = QLabel("Advanced Data Loading Options", alignment=Qt.AlignmentFlag.AlignCenter)
+        header = self.create_header("Advanced Data Loading Options")
         l.addWidget(header)
 
         for cb in [
@@ -178,7 +193,7 @@ class YOLOTrainer(QWidget):
             l.addWidget(checkbox)
 
         pf_h = QHBoxLayout()
-        self.prefetch_label = QLabel("Prefetch Factor:")
+        self.prefetch_label = selectable_label("Prefetch Factor:")
         pf_h.addWidget(self.prefetch_label)
         self.prefetch_spinbox = QSpinBox()
         self.prefetch_spinbox.setRange(1, 10)
@@ -200,10 +215,14 @@ class YOLOTrainer(QWidget):
         p.setLayout(l)
         self.stack.insertWidget(0, p)
 
+    def update_class_columns_enabled(self):
+        self.classes_widget.set_weights_column_enabled(self.use_weights_checkbox.isChecked())
+        self.classes_widget.set_oversample_column_enabled(self.use_oversample_checkbox.isChecked())
+
     # Page 1: Data & Experiment Setup
     def _init_page_one(self):
         p = QWidget(); l = QVBoxLayout()
-        header = QLabel("Data & Experiment Setup", alignment=Qt.AlignmentFlag.AlignCenter)
+        header = self.create_header("Data & Experiment Setup")
         l.addWidget(header)
 
         # Model Type Dropdown
@@ -211,11 +230,11 @@ class YOLOTrainer(QWidget):
         self.model_type_combo.addItems(["Pretrained (.pt)", "From Scratch (.yaml)"])
         self.model_type_combo.setCurrentIndex(getattr(self, "last_model_type_index", 0))
         self.model_type_combo.currentIndexChanged.connect(self._on_model_type_changed)
-        l.addWidget(QLabel("Model Type:"))
+        l.addWidget(selectable_label("Model Type:"))
         l.addWidget(self.model_type_combo)
 
         # Browse Model Button and Label
-        self.model_label = QLabel("Selected Model: Not selected", alignment=Qt.AlignmentFlag.AlignCenter)
+        self.model_label = selectable_label("Selected Model: Not selected", alignment=Qt.AlignmentFlag.AlignCenter)
         l.addWidget(self.model_label)
         self.browse_button = QPushButton("Browse Models")
         self.browse_button.clicked.connect(self._log_action(self.select_models, "Browse Models"))
@@ -227,7 +246,7 @@ class YOLOTrainer(QWidget):
             ("train_path", "Select Train", self.select_train),
             ("val_path", "Select Validation", self.select_val)
         ]:
-            lbl = QLabel(f"{text}: Not selected", alignment=Qt.AlignmentFlag.AlignCenter)
+            lbl = selectable_label(f"{text}: Not selected", alignment=Qt.AlignmentFlag.AlignCenter)
             setattr(self, f"{attr}_label", lbl)
             l.addWidget(lbl)
             btn = QPushButton(text); btn.clicked.connect(self._log_action(handler, text)); l.addWidget(btn)
@@ -235,6 +254,23 @@ class YOLOTrainer(QWidget):
         # Classes Table (Index, Name, Weight, Oversample)
         self.classes_widget = ClassesWidget()
         l.addWidget(self.classes_widget)
+
+        # Add toggles for using custom weights and oversample
+        h = QHBoxLayout()
+        h.addWidget(selectable_label("Use custom class weights:"))
+        self.use_weights_checkbox = QCheckBox()
+        self.use_weights_checkbox.setChecked(True)
+        h.addWidget(self.use_weights_checkbox)
+
+        h.addWidget(selectable_label("Use custom oversample factors:"))
+        self.use_oversample_checkbox = QCheckBox()
+        self.use_oversample_checkbox.setChecked(True)
+        h.addWidget(self.use_oversample_checkbox)
+        h.addStretch()
+        l.addLayout(h)
+
+        self.use_weights_checkbox.stateChanged.connect(self.update_class_columns_enabled)
+        self.use_oversample_checkbox.stateChanged.connect(self.update_class_columns_enabled)
 
         # Basic Training Inputs
         self.epochs_input = self.create_spinbox("Epochs (epochs):", 1, 999, 300, l)
@@ -248,7 +284,7 @@ class YOLOTrainer(QWidget):
         l.addWidget(self.refresh_devices_btn)
 
         self.workers_input = self.create_spinbox("Workers (workers):", 1, 999, 8, l)
-        hname = QHBoxLayout(); hname.addWidget(QLabel("Experiment Name (name):"))
+        hname = QHBoxLayout(); hname.addWidget(selectable_label("Experiment Name (name):"))
         self.name_input = QLineEdit("exp"); hname.addWidget(self.name_input); l.addLayout(hname)
 
         # Navigation
@@ -263,33 +299,54 @@ class YOLOTrainer(QWidget):
         # Trigger initial model type update
         self._on_model_type_changed()
 
+        self.update_class_columns_enabled()
+
     # Page 2: Optimizer & LR Schedule
     def _init_page_two(self):
         p = QWidget(); l = QVBoxLayout()
-        header = QLabel("Optimizer & LR Schedule", alignment=Qt.AlignmentFlag.AlignCenter)
+        header = self.create_header("Optimizer & LR Schedule")
         l.addWidget(header)
+        
         self.optimizer_input = self.create_combobox("Optimizer (optimizer):", ["sgd", "adam", "adamw", "rmsprop"], 0, l)
         self.lr0_input = self.create_doublespinbox("Initial LR (lr0):", 1e-6, 1.0, 0.01, l)
         self.lrf_input = self.create_doublespinbox("Final LR Factor (lrf):", 0.0, 1.0, 0.01, l)
         self.momentum_input = self.create_doublespinbox("Momentum (momentum):", 0.0, 1.0, 0.937, l)
         self.weight_decay_input = self.create_doublespinbox("Weight Decay (weight_decay):", 0.0, 1.0, 0.0005, l)
         self.patience_input = self.create_spinbox("Patience (patience):", 1, 100, 5, l)
+        
         self.cos_lr_checkbox = QCheckBox("Enable Cosine LR Schedule (cos_lr)")
         self.ema_checkbox = QCheckBox("Enable Exponential Moving Average (ema)")
         l.addWidget(self.cos_lr_checkbox)
         l.addWidget(self.ema_checkbox)
+        
         nav = QHBoxLayout()
         b = QPushButton("Prev"); b.clicked.connect(lambda: self.go_to_page(1)); nav.addWidget(b)
         nav.addStretch()
         b = QPushButton("Next"); b.clicked.connect(lambda: self.go_to_page(3)); nav.addWidget(b)
         l.addLayout(nav)
+        
         p.setLayout(l); self.stack.addWidget(p)
+
+        self.optimizer_input.currentTextChanged.connect(self.on_optimizer_changed)
+        # Also call once to set initial state
+        self.on_optimizer_changed(self.optimizer_input.currentText())
+
+
+    def on_optimizer_changed(self, text):
+        # If optimizer is Adam, AdamW, or RMSprop, disable (gray out) the momentum box
+        if text.lower() in ["adam", "adamw", "rmsprop"]:
+            self.momentum_input.setEnabled(False)
+            self.momentum_input.setStyleSheet("color: gray;")
+        else:
+            self.momentum_input.setEnabled(True)
+            self.momentum_input.setStyleSheet("")
 
     # Page 3: Warmup & Loss Gains
     def _init_page_three(self):
         p = QWidget(); l = QVBoxLayout()
-        header = QLabel("Warmup & Loss Gains", alignment=Qt.AlignmentFlag.AlignCenter)
+        header = self.create_header("Warmup & Loss Gains")
         l.addWidget(header)
+
         self.warmup_epochs_input = self.create_doublespinbox("Warmup Epochs (warmup_epochs):", 0.0, 10.0, 3.0, l)
         self.warmup_momentum_input = self.create_doublespinbox("Warmup Momentum (warmup_momentum):", 0.0, 1.0, 0.8, l)
         self.warmup_bias_lr_input = self.create_doublespinbox("Warmup Bias LR (warmup_bias_lr):", 0.0, 1.0, 0.1, l)
@@ -297,6 +354,7 @@ class YOLOTrainer(QWidget):
         self.cls_input = self.create_doublespinbox("Class Loss Gain (cls):", 0.0, 1.0, 0.5, l)
         self.dfl_input = self.create_doublespinbox("DFL Gain (dfl):", 0.0, 5.0, 1.5, l)
         self.label_smoothing_input = self.create_doublespinbox("Label Smoothing (label_smoothing):", 0.0, 1.0, 0.0, l)
+
         nav = QHBoxLayout()
         b = QPushButton("Prev"); b.clicked.connect(lambda: self.go_to_page(2)); nav.addWidget(b)
         nav.addStretch()
@@ -307,8 +365,13 @@ class YOLOTrainer(QWidget):
     # Page 4: Data Augmentation
     def _init_page_four(self):
         p = QWidget(); l = QVBoxLayout()
-        header = QLabel("Data Augmentation", alignment=Qt.AlignmentFlag.AlignCenter)
+        header = self.create_header("Data Augmentation")
         l.addWidget(header)
+
+        self.use_augmentation_checkbox = QCheckBox("Enable YOLO Data Augmentation (in-training)")
+        self.use_augmentation_checkbox.setChecked(True)
+        l.addWidget(self.use_augmentation_checkbox)
+
         self.hsv_h_input = self.create_doublespinbox("Hue Augment (hsv_h):", 0.0, 1.0, 0.015, l)
         self.hsv_s_input = self.create_doublespinbox("Sat Augment (hsv_s):", 0.0, 1.0, 0.7, l)
         self.hsv_v_input = self.create_doublespinbox("Val Augment (hsv_v):", 0.0, 1.0, 0.4, l)
@@ -319,27 +382,45 @@ class YOLOTrainer(QWidget):
         self.mosaic_input = self.create_doublespinbox("Mosaic (mosaic):", 0.0, 1.0, 1.0, l)
         self.mixup_input = self.create_doublespinbox("Mixup (mixup):", 0.0, 1.0, 0.0, l)
         self.copy_paste_input = self.create_doublespinbox("CopyPaste (copy_paste):", 0.0, 1.0, 0.0, l)
+        
         nav = QHBoxLayout()
         b = QPushButton("Prev"); b.clicked.connect(lambda: self.go_to_page(3)); nav.addWidget(b)
         nav.addStretch()
         b = QPushButton("Next"); b.clicked.connect(lambda: self.go_to_page(5)); nav.addWidget(b)
         l.addLayout(nav)
+        
         p.setLayout(l); self.stack.addWidget(p)
+
+        self.use_augmentation_checkbox.toggled.connect(self.on_use_augmentation_changed)        
+        self.on_use_augmentation_changed(self.use_augmentation_checkbox.isChecked())
+
+    def on_use_augmentation_changed(self, checked):
+        # List all augmentation inputs
+        aug_inputs = [
+            self.hsv_h_input, self.hsv_s_input, self.hsv_v_input,
+            self.degrees_input, self.translate_input, self.scale_input,
+            self.shear_input, self.mosaic_input, self.mixup_input,
+            self.copy_paste_input
+        ]
+        for inp in aug_inputs:
+            inp.setEnabled(checked)
 
     # Page 5: Post‑processing & Architecture
     def _init_page_five(self):
         p = QWidget(); l = QVBoxLayout()
-        header = QLabel("Post‑processing & Architecture", alignment=Qt.AlignmentFlag.AlignCenter)
+        header = self.create_header("Post‑processing & Architecture")
         l.addWidget(header)
         self.conf_input = self.create_doublespinbox("Confidence (conf):", 0.0, 1.0, 0.25, l)
         self.iou_input = self.create_doublespinbox("IoU NMS (iou):", 0.0, 1.0, 0.45, l)
         self.max_det_input = self.create_spinbox("Max Det (max_det):", 1, 1000, 300, l)
         self.depth_input = self.create_doublespinbox("Depth Mul (depth_multiple):", 0.0, 5.0, 0.33, l)
         self.width_input = self.create_doublespinbox("Width Mul (width_multiple):", 0.0, 5.0, 0.50, l)
-        h = QHBoxLayout(); h.addWidget(QLabel("Anchors JSON (anchors):"))
+
+        h = QHBoxLayout(); h.addWidget(selectable_label("Anchors JSON (anchors):"))
         self.anchors_input = QLineEdit("[[12,16,19,36,40,28],[36,75,76,55,72,146],[142,110,192,243,459,401]]")
         h.addWidget(self.anchors_input); l.addLayout(h)
         nav = QHBoxLayout()
+
         b = QPushButton("Prev"); b.clicked.connect(lambda: self.go_to_page(4)); nav.addWidget(b)
         nav.addStretch()
         b = QPushButton("Next"); b.clicked.connect(lambda: self.go_to_page(6)); nav.addWidget(b)
@@ -353,7 +434,7 @@ class YOLOTrainer(QWidget):
         l.setSpacing(6)
         l.setContentsMargins(12, 8, 12, 8)
 
-        header = QLabel("Output & Launch", alignment=Qt.AlignmentFlag.AlignCenter)
+        header = self.create_header("Output & Launch")
         l.addWidget(header)
 
         self.output_dir_bar = QLineEdit()
@@ -374,14 +455,20 @@ class YOLOTrainer(QWidget):
         resume_h.addStretch()
         l.addLayout(resume_h)
 
-        self.use_all_gpus_checkbox = QCheckBox(
-            "Use ALL available GPUs (Distributed/DP: DDP on Linux, DataParallel on Windows)"
+        gpu_vbox = QVBoxLayout()
+        gpu_vbox.setSpacing(6)
+
+        self.use_all_gpus_checkbox = QCheckBox("Use ALL available GPUs (Distributed/DP: DDP on Linux, DataParallel on Windows)")
+        gpu_vbox.addWidget(self.use_all_gpus_checkbox)
+
+        self.gpu_mode_label = selectable_label(
+            "(Linux: DDP [fast, true multi-process]. Windows: DataParallel [slower, works].)"
         )
-        self.gpu_mode_label = QLabel(
-            "(Linux: DDP [fast, true multi-process]. Windows: DataParallel [slower, works].)", alignment=Qt.AlignmentFlag.AlignCenter
-        )
-        l.addWidget(self.use_all_gpus_checkbox)
-        l.addWidget(self.gpu_mode_label)
+        self.gpu_mode_label.setAlignment(Qt.AlignmentFlag.AlignLeft)
+        gpu_vbox.addWidget(self.gpu_mode_label)
+
+        l.addLayout(gpu_vbox)
+        l.addSpacing(6)
 
         self.use_all_gpus_checkbox.stateChanged.connect(self.update_gpu_mode_label)
         self.device_input.currentTextChanged.connect(self.update_gpu_mode_label)
@@ -395,6 +482,11 @@ class YOLOTrainer(QWidget):
         b_clean.clicked.connect(self._log_action(self.clean_cache, "Clean All Cache"))
         l.addWidget(b_clean)
 
+        b_restore = QPushButton("Restore Settings from Backup")
+        b_restore.setToolTip("Restore settings.json from the last backup (settings_backup.json)")
+        b_restore.clicked.connect(lambda: self._on_restore_backup_clicked())
+        l.addWidget(b_restore)
+
         nav = QHBoxLayout()
         bprev = QPushButton("Prev")
         bprev.clicked.connect(lambda: self.go_to_page(5))
@@ -407,6 +499,16 @@ class YOLOTrainer(QWidget):
 
         p.setLayout(l)
         self.stack.addWidget(p)
+
+    def _on_restore_backup_clicked(self):
+        reply = QMessageBox.question(
+            self, "Restore Settings",
+            "This will overwrite your current settings.json with settings_backup.json. Continue?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+        )
+        if reply == QMessageBox.StandardButton.Yes:
+            self.restore_settings_from_backup()
+            QMessageBox.information(self, "Restore Complete", "Restored settings from backup.")
 
     # Helper to log actions (ignore any signal args)
     def _log_action(self, fn, msg):
@@ -554,7 +656,6 @@ class YOLOTrainer(QWidget):
             logging.warning("Failed to load last output dir: %s", e)
 
     def _save_settings(self):
-        # Save model type index to home for persistence
         try:
             settings_fp = os.path.join(os.path.expanduser("~"), "last_model_type_index.txt")
             with open(settings_fp, "w") as f:
@@ -581,6 +682,8 @@ class YOLOTrainer(QWidget):
             "train_path": self.train_path,
             "val_path": self.val_path,
             "classes": self.classes_widget.get_classes(),
+            "use_class_weights": self.use_weights_checkbox.isChecked(),
+            "use_oversample_factors": self.use_oversample_checkbox.isChecked(),
             "epochs": self.epochs_input.value(),
             "imgsz": int(self.imgsz_input.currentText()),
             "batch": self.batch_input.value(),
@@ -629,8 +732,18 @@ class YOLOTrainer(QWidget):
         }
 
         settings_path = os.path.join(self.output_dir, "settings.json")
+        backup_path = os.path.join(self.output_dir, "settings_backup.json")
+        import tempfile
+
         for attempt in range(3):
             try:
+                if os.path.exists(settings_path):
+                    try:
+                        shutil.copyfile(settings_path, backup_path)
+                        logging.info("Backed up previous settings.json to settings_backup.json")
+                    except Exception as e:
+                        logging.warning(f"Failed to backup previous settings.json: {e}")
+
                 # Write to a temp file first
                 with tempfile.NamedTemporaryFile("w", delete=False, dir=self.output_dir, encoding="utf-8") as tmpfile:
                     json.dump(settings, tmpfile, indent=2)
@@ -638,12 +751,25 @@ class YOLOTrainer(QWidget):
                 # Atomically replace
                 os.replace(tmpname, settings_path)
                 logging.info("Saved settings.json")
+
                 break
             except Exception as e:
                 logging.warning(f"Failed to save settings.json (Attempt {attempt+1}): {e}")
                 time.sleep(0.5)
         else:
             QMessageBox.critical(self, "Error", "Failed to save settings after multiple attempts.")
+
+    def restore_settings_from_backup(self):
+        backup_path = os.path.join(self.output_dir, "settings_backup.json")
+        settings_path = os.path.join(self.output_dir, "settings.json")
+        if os.path.exists(backup_path):
+            try:
+                import shutil
+                shutil.copyfile(backup_path, settings_path)
+                logging.info("Restored settings.json from backup.")
+                self._load_settings()
+            except Exception as e:
+                logging.warning(f"Failed to restore settings from backup: {e}")
 
     def _load_settings(self):
         try:
@@ -671,6 +797,8 @@ class YOLOTrainer(QWidget):
             self.train_path = s.get("train_path")
             self.val_path = s.get("val_path")
             self.classes_widget.set_classes(s.get("classes", []))
+            self.use_weights_checkbox.setChecked(s.get("use_class_weights", True))
+            self.use_oversample_checkbox.setChecked(s.get("use_oversample_factors", True))
             self.epochs_input.setValue(s.get("epochs", 300))
             self.imgsz_input.setCurrentText(str(s.get("imgsz", 640)))
             self.batch_input.setValue(s.get("batch", 16))
@@ -989,6 +1117,11 @@ class YOLOTrainer(QWidget):
                 for cls in class_entries:
                     names[cls["id"]] = cls["name"]
 
+                use_weights = self.use_weights_checkbox.isChecked()
+                use_oversample = self.use_oversample_checkbox.isChecked()
+                weights = [float(cls["weight"]) if use_weights else 1.0 for cls in class_entries]
+                oversample = [float(cls["oversample"]) if use_oversample else 1.0 for cls in class_entries]
+
                 yaml_path = os.path.join(run_folder, "config.yaml")
                 with open(yaml_path, "w") as f:
                     yaml.safe_dump({
@@ -1013,6 +1146,13 @@ class YOLOTrainer(QWidget):
                     "resume_checked": False,
                     "resume_path": "",
                 })
+
+                if not self.use_augmentation_checkbox.isChecked():
+                    for key in [
+                        "hsv_h", "hsv_s", "hsv_v", "degrees", "translate", "scale", "shear",
+                        "mosaic", "mixup", "copy_paste", "cutmix", "fliplr", "flipud", "perspective", "bgr"
+                    ]:
+                        cfg[key] = 0.0
 
                 # === AUTO-FALLBACK FOR WINDOWS DDP ===
                 use_all_gpus = self.use_all_gpus_checkbox.isChecked()

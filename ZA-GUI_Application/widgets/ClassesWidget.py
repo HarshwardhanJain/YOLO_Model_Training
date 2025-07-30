@@ -104,3 +104,25 @@ class ClassesWidget(QWidget):
                 entry.get("weight", 1.0),
                 entry.get("oversample", 1.0),
             )
+
+    def set_weights_column_enabled(self, enabled: bool):
+        col = 3  # Weight
+        for row in range(self.table.rowCount()):
+            item = self.table.item(row, col)
+            if item:
+                flags = item.flags()
+                if enabled:
+                    item.setFlags(flags | Qt.ItemFlag.ItemIsEditable | Qt.ItemFlag.ItemIsEnabled)
+                else:
+                    item.setFlags(flags & ~Qt.ItemFlag.ItemIsEditable & ~Qt.ItemFlag.ItemIsEnabled)
+
+    def set_oversample_column_enabled(self, enabled: bool):
+        col = 4  # Oversample
+        for row in range(self.table.rowCount()):
+            item = self.table.item(row, col)
+            if item:
+                flags = item.flags()
+                if enabled:
+                    item.setFlags(flags | Qt.ItemFlag.ItemIsEditable | Qt.ItemFlag.ItemIsEnabled)
+                else:
+                    item.setFlags(flags & ~Qt.ItemFlag.ItemIsEditable & ~Qt.ItemFlag.ItemIsEnabled)

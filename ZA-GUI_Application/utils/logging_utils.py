@@ -7,7 +7,7 @@ def setup_worker_logging(log_path):
     import sys
 
     logger = logging.getLogger()
-    logger.setLevel(logging.DEBUG)
+    logger.setLevel(logging.INFO)
 
     # Remove existing handlers to prevent duplicate logs
     if logger.hasHandlers():
