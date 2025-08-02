@@ -4,7 +4,7 @@ from collections import Counter, defaultdict
 from tqdm import tqdm
 from PIL import Image
 
-ROOT = r"E:\YOLO-Quick-Setup\New-April-21-25-Installer\New_Split_Augmented\New_Split_Augmented\images"
+ROOT = r"E:/YOLO-Quick-Setup/New-April-21-25-Installer/Extended_New_Dataset_Processed/images"
 EXT = ('.jpg', '.jpeg', '.png', '.bmp', '.tif', '.tiff', '.webp')
 MAX_THREADS = 16
 
