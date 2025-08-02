@@ -1,0 +1,9 @@
+names:
+- D00
+- D10
+- D20
+- D40
+nc: 4
+path: E:/YOLO-Quick-Setup/New-April-21-25-Installer/Extended_New_Dataset_Processed
+train: E:/YOLO-Quick-Setup/New-April-21-25-Installer/Extended_New_Dataset_Processed/images/train
+val: E:/YOLO-Quick-Setup/New-April-21-25-Installer/Extended_New_Dataset_Processed/images/val
