@@ -25,7 +25,7 @@ def main():
         imgsz      = 640,           # image size
         batch      = 40,            # batch size
         device     = 'cuda:0',      # device
-        workers    = 0,             # data loader workers
+        workers    = 4,             # data loader workers
         project    = out_dir,       # project directory for outputs (set to custom)
         name       = None,          # run name
         single_cls = False,         # single-class mode
@@ -36,9 +36,9 @@ def main():
     # 4. TRAIN-SPECIFIC ARGUMENTS
     train_args = dict(
         # Core settings
-        epochs        = 100,
+        epochs        = 60,
         time          = None,
-        patience      = 10,
+        patience      = 20,
         save          = True,
         save_period   = 10,
         cache         = 'ram',
@@ -66,8 +66,8 @@ def main():
         warmup_bias_lr = 0.1,
 
         # Loss gains
-        box   = 7.5,
-        cls   = 0.5,
+        box   = 5.0,
+        cls   = 0.7,
         dfl   = 1.5,
         pose  = 12.0,
         kobj  = 2.0,
@@ -112,7 +112,7 @@ def main():
     # 5. VAL-SPECIFIC ARGUMENTS
     val_args = dict(
         # Detection thresholds & output
-        conf      = 0.25,
+        conf      = 0.36,
         iou       = 0.7,
         max_det   = 300,
         save_json = True,
@@ -126,11 +126,9 @@ def main():
         split        = 'val',
         augment      = False,     # test-time augmentation (TTA)
         agnostic_nms = False,
-        single_cls   = False,
         visualize    = True,
 
         # Optional filtering
-        classes   = None,
         save_txt  = False,
         save_conf = False,
 
