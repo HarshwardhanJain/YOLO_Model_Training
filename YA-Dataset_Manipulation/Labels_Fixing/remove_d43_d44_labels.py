@@ -4,7 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from tqdm import tqdm
 
 YOLO_IMAGE_EXTS = (".jpg", ".jpeg", ".png")
-REMOVE_CLASS_IDS = {"4", "5"}  # e.g. D43 = 4, D44 = 5
+REMOVE_CLASS_IDS = {"4", "5"}
 NUM_WORKERS = os.cpu_count()
 
 def get_stems(dir_path, exts):

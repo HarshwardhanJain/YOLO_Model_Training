@@ -4,15 +4,12 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from tqdm import tqdm
 
 # ==== CONFIG SECTION ====
-# PARENT_LABEL_PATH = r"D:\Seminar Research - Sem 6th\YOLO-Quick-Setup\New_Split_Augmented\labels"
 PARENT_LABEL_PATH = r"E:\YOLO-Quick-Setup\New-April-21-25-Installer\New_Split_Augmented\New_Split_Augmented\labels"
-# BACKUP_FOLDER_PATH = r"D:\Seminar Research - Sem 6th\YOLO-Quick-Setup\backup_2024_07_01"
-BACKUP_FOLDER_PATH = r"E:\YOLO-Quick-Setup\New-April-21-25-Installer\backup_2024_07_01"
-DEFAULT_CLASS_MAP = {1: 0, 3: 2}
+
+BACKUP_FOLDER_PATH = r"E:\YOLO-Quick-Setup\New-April-21-25-Installer\backup_08_07_2025"
+DEFAULT_CLASS_MAP = {2: 1, 4: 2, 5: 3, 6: 4, 7: 5}
 THREADS = 8
 SPLITS = ["train", "val"]
-
-# ==== DO NOT EDIT BELOW ====
 
 def prompt_overwrite(path):
     print(f"\n[INFO] Backup path '{path}' already exists.")
