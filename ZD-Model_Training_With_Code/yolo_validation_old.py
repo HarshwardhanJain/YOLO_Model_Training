@@ -5,14 +5,14 @@ from ultralytics import YOLO
 
 def main():
     # --- CONFIGURATION ---
-    model_weights = r"E:\YOLO-Quick-Setup\New-April-21-25-Installer\YOLO-Output-2\output_model_1\runs\20250702_195729_260578_yolo11x\weights\best.pt"
-    data_yaml = r"E:\YOLO-Quick-Setup\New-April-21-25-Installer\YOLO-Output-2\output_model_1\config.yaml"
+    model_weights = r"E:\YOLO-Quick-Setup\New-April-21-25-Installer\YOLO_Output_3\yolo11x_08022025_143759\train\weights\best.pt"
+    data_yaml = r"ZD-Model_Training_With_Code\data.yaml"
     
     # Output folder
     now = datetime.datetime.now().strftime("%m%d%Y_%H%M%S")
     val_out_dir = os.path.join(
-        r"E:\YOLO-Quick-Setup\New-April-21-25-Installer\YOLO-Output-2\output_model_1\runs\20250702_195729_260578_yolo11x",
-        f"val_{now}"
+        r"E:\YOLO-Quick-Setup\New-April-21-25-Installer\YOLO_Output_3\yolo11x_08022025_143759\train",
+        f"four_classes_{now}"
     )
     os.makedirs(val_out_dir, exist_ok=True)
     
@@ -24,12 +24,12 @@ def main():
         data         = data_yaml,
         imgsz        = 704,
         batch        = 40,
-        device       = 'cuda:0',
+        device       = 'cuda:1',
         workers      = 4,
         project      = val_out_dir,
         name         = None,
         conf         = 0.25,
-        iou          = 0.45,
+        iou          = 0.7,
         max_det      = 300,
         save_json    = False,
         save_txt     = False,

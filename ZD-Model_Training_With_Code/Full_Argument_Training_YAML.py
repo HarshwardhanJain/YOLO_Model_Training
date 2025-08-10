@@ -1,4 +1,4 @@
-# ZD-Model_Training_With_Code\Full_Argument_Training.py
+# ZD-Model_Training_With_Code\Full_Argument_Training_YAML.py
 
 from ultralytics import YOLO
 import os
@@ -7,7 +7,7 @@ import json
 
 def main():
     # 1. OUTPUT FOLDER: model name + date + time
-    model_path = r"E:\YOLO-Quick-Setup\YOLOyaml\yolo11x.yaml"
+    model_path = r"E:\YOLO-Quick-Setup\YOLOyaml\yolov8x.yaml"
     now = datetime.datetime.now().strftime("%m%d%Y_%H%M%S")
     model_name = os.path.splitext(os.path.basename(model_path))[0]
     out_dir = os.path.join(
@@ -21,39 +21,38 @@ def main():
 
     # 3. COMMON ARGUMENTS FOR BOTH TRAIN & VAL
     common_args = dict(
-        data       = r"ZD-Model_Training_With_Code\data.yaml",   # path to dataset config
-        imgsz      = 640,           # image size
-        batch      = 40,            # batch size
-        device     = 'cuda:0',      # device
-        workers    = 4,             # data loader workers
-        project    = out_dir,       # project directory for outputs (set to custom)
-        name       = None,          # run name
-        single_cls = False,         # single-class mode
-        classes    = None,          # list of class IDs to process
-        plots      = True           # save plots (loss curves, PR, etc.)
+        data       = r"ZD-Model_Training_With_Code\data.yaml",   # path to dataset config (points to your filtered dataset)
+        imgsz      = 1024,                                       # higher res for cracks
+        batch      = -1,                                         # -1 - auto-fit the largest batch that fits VRAM
+        device     = 'cuda:0',                                   # GPU
+        workers    = 8,                                          # dataloader workers
+        project    = out_dir,                                    # custom output root
+        name       = None,                                       # run name (let Ultralytics pick)
+        single_cls = False,                                      # multi-class
+        classes    = None,                                       # use all classes in data.yaml
+        plots      = True                                        # save plots (loss curves, PR, etc.)
     )
 
     # 4. TRAIN-SPECIFIC ARGUMENTS
     train_args = dict(
         # Core settings
-        epochs        = 60,
+        epochs        = 100,
         time          = None,
-        patience      = 20,
+        patience      = 40,
         save          = True,
         save_period   = 10,
         cache         = 'ram',
         pretrained    = False,
         optimizer     = 'auto',
         seed          = 0,
-        deterministic = True,
-        rect          = False,
-        multi_scale   = False,
+        deterministic = False,
+        rect          = False,   # keep False for train; True is used for val below
+        multi_scale   = True,    # slight robustness without mosaic
         cos_lr        = True,
         close_mosaic  = 0,
         resume        = False,
         amp           = True,
         fraction      = 1.0,
-        profile       = True,
         freeze        = None,
 
         # Optimizer & LR settings
@@ -65,55 +64,43 @@ def main():
         warmup_momentum= 0.8,
         warmup_bias_lr = 0.1,
 
-        # Loss gains
+        # Loss gains (detection-relevant only)
         box   = 5.0,
         cls   = 0.7,
         dfl   = 1.5,
-        pose  = 12.0,
-        kobj  = 2.0,
-        nbs   = 64,
-
-        # Segmentation-specific
-        overlap_mask = True,
-        mask_ratio   = 4,
-
-        # Classification-specific
-        dropout = 0.0,
 
         # Validation during training
         val   = True,
 
-        # In-training augmentation
-        augment        = False,
+        # In-training augmentation (your exact choices)
+        augment        = True,
         mosaic         = 0.0,
         mixup          = 0.0,
         cutmix         = 0.0,
         copy_paste     = 0.0,
-        copy_paste_mode= 'flip',
         auto_augment   = None,
         erasing        = 0.0,
 
         # Color-space augmentations
         hsv_h = 0.0,
-        hsv_s = 0.0,
+        hsv_s = 0.4,      # per your request
         hsv_v = 0.0,
 
         # Geometric augmentations
         flipud      = 0.0,
-        fliplr      = 0.0,
+        fliplr      = 1.0,      # CAUTION: set to 1.0 as requested
         degrees     = 0.0,
         translate   = 0.0,
         scale       = 0.0,
-        shear       = 0.0,
-        perspective = 0.0,
-        bgr         = 0.0,
+        shear       = 5.0,
+        perspective = 0.0005
     )
 
     # 5. VAL-SPECIFIC ARGUMENTS
     val_args = dict(
         # Detection thresholds & output
-        conf      = 0.36,
-        iou       = 0.7,
+        conf      = 0.4,
+        iou       = 0.5,
         max_det   = 300,
         save_json = True,
 
@@ -122,11 +109,11 @@ def main():
         dnn       = False,
 
         # Inference modes
-        rect         = True,
+        rect         = True,     # rectangular evaluation batches
         split        = 'val',
-        augment      = False,     # test-time augmentation (TTA)
+        augment      = False,
         agnostic_nms = False,
-        visualize    = True,
+        visualize    = False,
 
         # Optional filtering
         save_txt  = False,
