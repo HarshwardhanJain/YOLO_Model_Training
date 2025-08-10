@@ -5,13 +5,13 @@ from ultralytics import YOLO
 
 def main():
     # --- CONFIGURATION ---
-    model_weights = r"E:\YOLO-Quick-Setup\New-April-21-25-Installer\YOLO-Output-2\output_model_1\runs\20250703_202311_110073_yolo11x\weights\best.pt"
+    model_weights = r"E:\YOLO-Quick-Setup\New-April-21-25-Installer\YOLO-Output-2\output_model_1\runs\20250702_195729_260578_yolo11x\weights\best.pt"
     data_yaml = r"E:\YOLO-Quick-Setup\New-April-21-25-Installer\YOLO-Output-2\output_model_1\config.yaml"
     
     # Output folder
     now = datetime.datetime.now().strftime("%m%d%Y_%H%M%S")
     val_out_dir = os.path.join(
-        r"E:\YOLO-Quick-Setup\New-April-21-25-Installer\YOLO-Output-2\output_model_1\runs\20250703_202311_110073_yolo11x",
+        r"E:\YOLO-Quick-Setup\New-April-21-25-Installer\YOLO-Output-2\output_model_1\runs\20250702_195729_260578_yolo11x",
         f"val_{now}"
     )
     os.makedirs(val_out_dir, exist_ok=True)
