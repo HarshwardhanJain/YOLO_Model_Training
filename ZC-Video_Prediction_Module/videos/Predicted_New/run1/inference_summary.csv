@@ -1,4 +1,0 @@
-model,type,device,frames,time_sec,avg_fps,min_fps,max_fps,median_fps,output_status,output
-best,PyTorch,cuda,570,21.41,26.62,8.07,30.94,26.69,OK,YOLO_Model_Training\ZC-Image_Prediction_Module\videos\Predicted_New\run1\best\input1.avi
-converted_model,ONNX,cuda,570,16.73,34.07,10.61,41.1,34.39,OK,YOLO_Model_Training\ZC-Image_Prediction_Module\videos\Predicted_New\run1\converted_model\input1.avi
-converted_model,TensorRT,N/A,0,0,0,0,0,0,FAILED: 'NoneType' object has no attribute 'create_execution_context',N/A
