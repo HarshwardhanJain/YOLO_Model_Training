@@ -1,0 +1,744 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>GEO LYNK – Flex Banner</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@700;900&family=Exo+2:wght@400;600;700;900&display=swap');
+
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    /* ── Banner root ── */
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #000;
+      font-family: 'Exo 2', sans-serif;
+    }
+
+    #scale-wrap {
+      width: 1920px;
+      height: 900px;
+      transform-origin: top left;
+      position: absolute;
+      top: 0; left: 0;
+    }
+
+    .banner {
+      width: 100%;
+      height: 100%;
+      background: radial-gradient(ellipse at 50% 0%, #0d2a4a 0%, #061225 60%, #020a18 100%);
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    /* ── Animated grid background ── */
+    .banner::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background-image:
+        linear-gradient(rgba(0,180,255,0.06) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(0,180,255,0.06) 1px, transparent 1px);
+      background-size: 60px 60px;
+      pointer-events: none;
+    }
+
+    /* ── Gold border frame ── */
+    .frame {
+      position: absolute;
+      inset: 10px;
+      border: 3px solid;
+      border-image: linear-gradient(135deg, #f5c842, #ff8c00, #f5c842, #ff8c00) 1;
+      pointer-events: none;
+      z-index: 10;
+    }
+    .frame-corner {
+      position: absolute;
+      width: 40px; height: 40px;
+      border-color: #f5c842;
+      border-style: solid;
+      z-index: 11;
+    }
+    .frame-corner.tl { top: 6px; left: 6px;  border-width: 4px 0 0 4px; }
+    .frame-corner.tr { top: 6px; right: 6px; border-width: 4px 4px 0 0; }
+    .frame-corner.bl { bottom: 6px; left: 6px;  border-width: 0 0 4px 4px; }
+    .frame-corner.br { bottom: 6px; right: 6px; border-width: 0 4px 4px 0; }
+
+    /* ── Top bar: title ── */
+    .top-bar {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 14px 80px 0;
+      position: relative;
+      z-index: 5;
+    }
+
+    .corner-badge {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      background: rgba(245,200,66,0.12);
+      border: 2px solid #f5c842;
+      border-radius: 14px;
+      padding: 10px 18px;
+      min-width: 160px;
+    }
+    .corner-badge .badge-icons {
+      font-size: 28px;
+      letter-spacing: 6px;
+    }
+    .corner-badge .badge-label {
+      font-size: 12px;
+      font-weight: 700;
+      color: #f5c842;
+      text-align: center;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+    }
+
+    .title-block {
+      flex: 1;
+      text-align: center;
+    }
+    .app-title {
+      font-family: 'Orbitron', sans-serif;
+      font-size: 88px;
+      font-weight: 900;
+      background: linear-gradient(135deg, #f5c842 0%, #ff8c00 40%, #f5c842 70%, #ffe066 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      letter-spacing: 10px;
+      text-shadow: none;
+      line-height: 1;
+      filter: drop-shadow(0 0 18px rgba(245,200,66,0.5));
+    }
+    .app-subtitle {
+      font-size: 19px;
+      font-weight: 600;
+      color: #7ecfff;
+      letter-spacing: 3px;
+      margin-top: 4px;
+      font-style: italic;
+    }
+
+    /* ── Main 3-column layout ── */
+    .main {
+      flex: 1;
+      width: 100%;
+      display: grid;
+      grid-template-columns: 400px 1fr 400px;
+      padding: 10px 30px 16px;
+      gap: 0;
+      position: relative;
+      z-index: 5;
+    }
+
+    /* ── Feature columns ── */
+    .feature-col {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-evenly;
+      gap: 7px;
+      padding: 0 10px;
+    }
+
+    .bubble {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: linear-gradient(135deg, rgba(0,150,255,0.15), rgba(0,80,180,0.08));
+      border: 1.5px solid rgba(0,180,255,0.35);
+      border-radius: 50px;
+      padding: 9px 16px 9px 10px;
+      -webkit-backdrop-filter: blur(4px);
+      backdrop-filter: blur(4px);
+      transition: all 0.3s;
+      cursor: default;
+    }
+    .bubble:hover {
+      background: linear-gradient(135deg, rgba(0,180,255,0.25), rgba(0,100,220,0.15));
+      border-color: #00b4ff;
+    }
+
+    .bubble-check {
+      width: 30px; height: 30px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #00c853, #00e676);
+      display: flex; align-items: center; justify-content: center;
+      flex-shrink: 0;
+      font-size: 15px;
+      color: white;
+      font-weight: 900;
+      box-shadow: 0 0 8px rgba(0,200,83,0.5);
+    }
+    .bubble-dot {
+      width: 10px; height: 10px;
+      border-radius: 50%;
+      background: #f5c842;
+      flex-shrink: 0;
+      box-shadow: 0 0 6px rgba(245,200,66,0.8);
+    }
+
+    .bubble-text {
+      flex: 1;
+    }
+    .bubble-text strong {
+      display: block;
+      font-size: 14.5px;
+      font-weight: 700;
+      color: #e8f4ff;
+      line-height: 1.2;
+    }
+    .bubble-text span {
+      font-size: 11.5px;
+      color: #7ecfff;
+      font-weight: 400;
+    }
+
+    /* ── Center panel ── */
+    .center-panel {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 0 20px;
+    }
+
+    /* Team photos row */
+    .team-row {
+      display: flex;
+      gap: 22px;
+      align-items: flex-end;
+      justify-content: center;
+    }
+    .team-member {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+    }
+    .team-photo {
+      width: 88px; height: 88px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #1a3a6e, #0d2040);
+      border: 3px solid #f5c842;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 30px;
+      color: #7ecfff;
+      box-shadow: 0 0 16px rgba(245,200,66,0.3);
+      overflow: hidden;
+      position: relative;
+    }
+    .team-photo img {
+      width: 100%; height: 100%;
+      object-fit: cover;
+      border-radius: 50%;
+    }
+    .team-photo.guide {
+      width: 78px; height: 78px;
+      border-color: #ff8c00;
+    }
+    .team-name {
+      font-size: 12px;
+      font-weight: 700;
+      color: #e8f4ff;
+      text-align: center;
+      max-width: 96px;
+      line-height: 1.2;
+    }
+    .team-role {
+      font-size: 10px;
+      color: #7ecfff;
+      text-align: center;
+    }
+
+    /* Logo + phone center */
+    .logo-phone-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      position: relative;
+    }
+
+    .app-logo-circle {
+      width: 120px; height: 120px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #0a2a6e, #1a5cc8);
+      border: 4px solid #f5c842;
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 0 30px rgba(245,200,66,0.4), 0 0 60px rgba(0,100,255,0.3);
+      position: relative;
+      z-index: 2;
+    }
+    .app-logo-circle .logo-inner {
+      font-size: 52px;
+    }
+
+    .logo-tagline {
+      font-family: 'Orbitron', sans-serif;
+      font-size: 13px;
+      color: #f5c842;
+      letter-spacing: 2px;
+      text-align: center;
+    }
+
+    .logo-farmer-tagline {
+      font-size: 11px;
+      color: #7ecfff;
+      letter-spacing: 1px;
+      margin-top: -2px;
+    }
+
+    /* Phone mockup */
+    .phone-mockup {
+      width: 170px;
+      height: 300px;
+      background: linear-gradient(180deg, #1a2a4a, #0d1830);
+      border: 3px solid #2a4a8a;
+      border-radius: 30px;
+      position: relative;
+      box-shadow:
+        0 0 0 1px rgba(0,150,255,0.2),
+        0 20px 60px rgba(0,0,0,0.8),
+        inset 0 0 20px rgba(0,100,255,0.1);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    .phone-notch {
+      width: 60px; height: 10px;
+      background: #0d1830;
+      border-radius: 0 0 12px 12px;
+      margin-top: 4px;
+      position: relative;
+      z-index: 2;
+    }
+    .phone-screen {
+      flex: 1;
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 8px 6px;
+      gap: 6px;
+    }
+    .phone-app-name {
+      font-family: 'Orbitron', sans-serif;
+      font-size: 13px;
+      font-weight: 700;
+      color: #f5c842;
+      letter-spacing: 2px;
+    }
+    .phone-map-preview {
+      width: 100%;
+      height: 120px;
+      background: linear-gradient(135deg, #0d2a1e, #0a3020);
+      border-radius: 8px;
+      border: 1px solid rgba(0,200,100,0.3);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      overflow: hidden;
+    }
+    /* Fake map grid lines */
+    .phone-map-preview::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background-image:
+        linear-gradient(rgba(0,255,100,0.1) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(0,255,100,0.1) 1px, transparent 1px);
+      background-size: 18px 18px;
+    }
+    .phone-map-preview .map-pin {
+      font-size: 22px;
+      position: relative; z-index: 2;
+    }
+    .phone-nav-bar {
+      display: flex;
+      justify-content: space-around;
+      width: 100%;
+      padding: 4px 0;
+    }
+    .phone-nav-icon {
+      font-size: 14px;
+      color: #7ecfff;
+    }
+    .phone-nav-icon.active { color: #f5c842; }
+    .phone-bottom-bar {
+      width: 50px; height: 4px;
+      background: rgba(255,255,255,0.3);
+      border-radius: 2px;
+      margin-bottom: 6px;
+    }
+
+    /* ── Bottom tagline strip ── */
+    .bottom-strip {
+      width: 100%;
+      background: linear-gradient(90deg, transparent, rgba(245,200,66,0.08), rgba(0,150,255,0.08), transparent);
+      border-top: 1px solid rgba(245,200,66,0.25);
+      padding: 8px 80px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      z-index: 5;
+    }
+    .bottom-tagline {
+      font-family: 'Orbitron', sans-serif;
+      font-size: 16px;
+      color: #f5c842;
+      letter-spacing: 4px;
+      text-transform: uppercase;
+    }
+    .bottom-org {
+      font-size: 14px;
+      font-weight: 700;
+      color: #7ecfff;
+      letter-spacing: 2px;
+    }
+    .bottom-tech {
+      display: flex;
+      gap: 14px;
+    }
+    .tech-pill {
+      background: rgba(0,150,255,0.15);
+      border: 1px solid rgba(0,180,255,0.35);
+      border-radius: 20px;
+      padding: 4px 14px;
+      font-size: 12px;
+      font-weight: 700;
+      color: #7ecfff;
+      letter-spacing: 1px;
+    }
+
+    /* ── Section labels ── */
+    .col-label {
+      text-align: center;
+      font-size: 13px;
+      font-weight: 700;
+      color: #f5c842;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      border-bottom: 1px solid rgba(245,200,66,0.3);
+      padding-bottom: 6px;
+      margin-bottom: 4px;
+    }
+
+    /* Glow accent lines */
+    .glow-line-left {
+      position: absolute;
+      left: 410px; top: 80px; bottom: 60px;
+      width: 1px;
+      background: linear-gradient(180deg, transparent, rgba(0,180,255,0.3), rgba(0,180,255,0.3), transparent);
+      z-index: 4;
+    }
+    .glow-line-right {
+      position: absolute;
+      right: 410px; top: 80px; bottom: 60px;
+      width: 1px;
+      background: linear-gradient(180deg, transparent, rgba(0,180,255,0.3), rgba(0,180,255,0.3), transparent);
+      z-index: 4;
+    }
+  </style>
+</head>
+<body>
+<div id="scale-wrap">
+<div class="banner">
+
+  <!-- Decorative frame -->
+  <div class="frame"></div>
+  <div class="frame-corner tl"></div>
+  <div class="frame-corner tr"></div>
+  <div class="frame-corner bl"></div>
+  <div class="frame-corner br"></div>
+
+  <!-- Glow divider lines -->
+  <div class="glow-line-left"></div>
+  <div class="glow-line-right"></div>
+
+  <!-- ── TOP BAR ── -->
+  <div class="top-bar">
+    <!-- Left badge -->
+    <div class="corner-badge">
+      <div class="badge-icons">🛣️ + 📱</div>
+      <div class="badge-label">Mobile App<br>& AI Detection</div>
+    </div>
+
+    <!-- Title -->
+    <div class="title-block">
+      <div class="app-title">GEO LYNK</div>
+      <div class="app-subtitle">AI-Powered Road Damage Detection &amp; Management System</div>
+    </div>
+
+    <!-- Right badge -->
+    <div class="corner-badge">
+      <div class="badge-icons">🗺️ + 🤖</div>
+      <div class="badge-label">GPS Mapping<br>&amp; AI Analytics</div>
+    </div>
+  </div>
+
+  <!-- ── MAIN 3-COLUMN ── -->
+  <div class="main">
+
+    <!-- LEFT: Mobile App Features -->
+    <div class="feature-col">
+      <div class="col-label">📱 Mobile Features</div>
+
+      <div class="bubble">
+        <div class="bubble-check">✓</div>
+        <div class="bubble-text">
+          <strong>AI Damage Detection</strong>
+          <span>from photos &amp; video frames</span>
+        </div>
+        <div class="bubble-dot"></div>
+      </div>
+
+      <div class="bubble">
+        <div class="bubble-check">✓</div>
+        <div class="bubble-text">
+          <strong>GPS-Tracked Road Surveys</strong>
+          <span>continuous path recording</span>
+        </div>
+        <div class="bubble-dot"></div>
+      </div>
+
+      <div class="bubble">
+        <div class="bubble-check">✓</div>
+        <div class="bubble-text">
+          <strong>Video Recording &amp; Chunking</strong>
+          <span>auto-split with screen-off GPS</span>
+        </div>
+        <div class="bubble-dot"></div>
+      </div>
+
+      <div class="bubble">
+        <div class="bubble-check">✓</div>
+        <div class="bubble-text">
+          <strong>Complaint Submission System</strong>
+          <span>photo capture &amp; location tag</span>
+        </div>
+        <div class="bubble-dot"></div>
+      </div>
+
+      <div class="bubble">
+        <div class="bubble-check">✓</div>
+        <div class="bubble-text">
+          <strong>Interactive Damage Map</strong>
+          <span>OpenStreetMap with clustering</span>
+        </div>
+        <div class="bubble-dot"></div>
+      </div>
+
+      <div class="bubble">
+        <div class="bubble-check">✓</div>
+        <div class="bubble-text">
+          <strong>Offline Support &amp; Auto-Sync</strong>
+          <span>queued uploads on reconnect</span>
+        </div>
+        <div class="bubble-dot"></div>
+      </div>
+
+      <div class="bubble">
+        <div class="bubble-check">✓</div>
+        <div class="bubble-text">
+          <strong>Real-time Alerts</strong>
+          <span>approval, rejection &amp; moderation</span>
+        </div>
+        <div class="bubble-dot"></div>
+      </div>
+
+      <div class="bubble">
+        <div class="bubble-check">✓</div>
+        <div class="bubble-text">
+          <strong>Role-Based Access</strong>
+          <span>Citizen &amp; Admin roles</span>
+        </div>
+        <div class="bubble-dot"></div>
+      </div>
+    </div>
+
+    <!-- CENTER PANEL -->
+    <div class="center-panel">
+
+      <!-- Team photos -->
+      <div class="team-row">
+        <div class="team-member">
+          <div class="team-photo">👤</div>
+          <div class="team-name">Member 1</div>
+          <div class="team-role">Developer</div>
+        </div>
+        <div class="team-member">
+          <div class="team-photo">👤</div>
+          <div class="team-name">Member 2</div>
+          <div class="team-role">Developer</div>
+        </div>
+        <div class="team-member">
+          <div class="team-photo guide">👤</div>
+          <div class="team-name">Guide Name</div>
+          <div class="team-role">Project Guide</div>
+        </div>
+        <div class="team-member">
+          <div class="team-photo">👤</div>
+          <div class="team-name">Member 3</div>
+          <div class="team-role">Developer</div>
+        </div>
+        <div class="team-member">
+          <div class="team-photo">👤</div>
+          <div class="team-name">Member 4</div>
+          <div class="team-role">Developer</div>
+        </div>
+      </div>
+
+      <!-- Logo + Phone -->
+      <div class="logo-phone-wrap">
+
+        <div class="app-logo-circle">
+          <span class="logo-inner">🌐</span>
+        </div>
+        <div class="logo-tagline">GEO LYNK</div>
+        <div class="logo-farmer-tagline">Farmer's Road Partner</div>
+
+        <div class="phone-mockup">
+          <div class="phone-notch"></div>
+          <div class="phone-screen">
+            <div class="phone-app-name">GEO LYNK</div>
+            <div class="phone-map-preview">
+              <span class="map-pin">📍</span>
+            </div>
+            <div class="phone-nav-bar">
+              <span class="phone-nav-icon active">🏠</span>
+              <span class="phone-nav-icon">📋</span>
+              <span class="phone-nav-icon">➕</span>
+              <span class="phone-nav-icon">🔔</span>
+              <span class="phone-nav-icon">👤</span>
+            </div>
+          </div>
+          <div class="phone-bottom-bar"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- RIGHT: Admin & Analytics Features -->
+    <div class="feature-col">
+      <div class="col-label">🖥️ Admin &amp; Analytics</div>
+
+      <div class="bubble">
+        <div class="bubble-dot"></div>
+        <div class="bubble-text">
+          <strong>Admin Analytics Dashboard</strong>
+          <span>timeline, severity &amp; breakdown charts</span>
+        </div>
+        <div class="bubble-check">✓</div>
+      </div>
+
+      <div class="bubble">
+        <div class="bubble-dot"></div>
+        <div class="bubble-text">
+          <strong>5-Type Damage Classification</strong>
+          <span>Pothole, Alligator, Longitudinal &amp; more</span>
+        </div>
+        <div class="bubble-check">✓</div>
+      </div>
+
+      <div class="bubble">
+        <div class="bubble-dot"></div>
+        <div class="bubble-text">
+          <strong>Severity Assessment</strong>
+          <span>Low → Medium → High → Critical</span>
+        </div>
+        <div class="bubble-check">✓</div>
+      </div>
+
+      <div class="bubble">
+        <div class="bubble-dot"></div>
+        <div class="bubble-text">
+          <strong>Report Generation &amp; Export</strong>
+          <span>CSV / PDF with date &amp; type filters</span>
+        </div>
+        <div class="bubble-check">✓</div>
+      </div>
+
+      <div class="bubble">
+        <div class="bubble-dot"></div>
+        <div class="bubble-text">
+          <strong>User Moderation System</strong>
+          <span>Warn, Ban, Unban &amp; role promote</span>
+        </div>
+        <div class="bubble-check">✓</div>
+      </div>
+
+      <div class="bubble">
+        <div class="bubble-dot"></div>
+        <div class="bubble-text">
+          <strong>GPS Heatmap Overlay</strong>
+          <span>damage density visualization</span>
+        </div>
+        <div class="bubble-check">✓</div>
+      </div>
+
+      <div class="bubble">
+        <div class="bubble-dot"></div>
+        <div class="bubble-text">
+          <strong>Re-trigger AI Detection</strong>
+          <span>on-demand re-analysis by admin</span>
+        </div>
+        <div class="bubble-check">✓</div>
+      </div>
+
+      <div class="bubble">
+        <div class="bubble-dot"></div>
+        <div class="bubble-text">
+          <strong>Survey GPS Track Replay</strong>
+          <span>full path visualization on map</span>
+        </div>
+        <div class="bubble-check">✓</div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- ── BOTTOM STRIP ── -->
+  <div class="bottom-strip">
+    <div class="bottom-tagline">Map · Detect · Resolve</div>
+    <div class="bottom-org">HARSAC · Haryana Space Applications Centre</div>
+    <div class="bottom-tech">
+      <span class="tech-pill">Kotlin</span>
+      <span class="tech-pill">Jetpack Compose</span>
+      <span class="tech-pill">YOLOv8 AI</span>
+      <span class="tech-pill">OpenStreetMap</span>
+    </div>
+  </div>
+
+</div>
+</div>
+
+<script>
+  function scaleBanner() {
+    const wrap = document.getElementById('scale-wrap');
+    const scaleX = window.innerWidth  / 1920;
+    const scaleY = window.innerHeight / 900;
+    const scale  = Math.min(scaleX, scaleY);
+    wrap.style.transform = `scale(${scale})`;
+    // Center it
+    wrap.style.left = ((window.innerWidth  - 1920 * scale) / 2) + 'px';
+    wrap.style.top  = ((window.innerHeight - 900  * scale) / 2) + 'px';
+  }
+  scaleBanner();
+  window.addEventListener('resize', scaleBanner);
+</script>
+</body>
+</html>
